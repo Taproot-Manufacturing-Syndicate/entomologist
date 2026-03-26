@@ -1,0 +1,5 @@
+Issues has `get_issue() -> &Issue`
+
+IssuesMut has that *and also* `get_issue_mut() -> &mut Issue` (since
+IssuesMut has a git worktree with the branch checked out, so it can
+modify its Issue objects).
