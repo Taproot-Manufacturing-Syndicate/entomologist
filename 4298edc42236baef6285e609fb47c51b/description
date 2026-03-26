@@ -1,0 +1,12 @@
+entui: don't crash on empty comment
+
+Run entui, select an Issue, hit 'c' to add a comment. Save an empty
+buffer and quit the editor.  entui crashes:
+
+```
+Error:
+   0: supplied description is empty
+
+   Location:
+      src/bin/entui/app.rs:250
+```
