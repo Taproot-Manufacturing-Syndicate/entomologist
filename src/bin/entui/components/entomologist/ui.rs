@@ -15,8 +15,20 @@ use entomologist::issue::{Issue, State};
 use tui_widget_list::{ListBuilder, ListView};
 
 use crate::components::entomologist::{
-    CommentEntry, CommentsList, Entry, IssuesList, StateSelectorWidget,
+    CommentEntry, CommentsList, Entry, IssuesList, StateSelectorWidget, TagEntryWidget,
 };
+
+use ratatui_textarea::TextArea;
+
+fn generate_list_item<'a>(_id: &String, issue: &Issue) -> ListItem<'a> {
+    let title = issue.title();
+    let comments = match issue.comments.len() {
+        0 => String::from("    "),
+        n => format!("🗨️ {n}"),
+    };
+
+    ListItem::new(format!("{comments}  {title}"))
+}
 
 // have to do this since neither Widget nor Issue were defined in this crate
 impl Widget for &Entry {
@@ -64,6 +76,16 @@ impl Widget for &StateSelectorWidget {
             Some(index) => self.selected_state.replace(state_list[index].clone()),
             None => self.selected_state.replace(State::New {}),
         };
+    }
+}
+
+impl Widget for &TagEntryWidget {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let mut textarea = TextArea::default();
+        textarea.set_cursor_line_style(Style::default());
+        textarea.set_placeholder_text("Enter a +tag or -tag");
+        // let layout = Layout::default().constraints([Constraint::Length(3), Constraint::Min(1)]);
+        textarea.render(area, buf);
     }
 }
 

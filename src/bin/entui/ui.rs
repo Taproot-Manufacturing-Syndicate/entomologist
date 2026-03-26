@@ -48,6 +48,16 @@ impl Widget for &PopupState {
                 popup_block.render(centered_area, buf);
                 inner_widget.render(inner_area, buf);
             }
+            PopupState::TagEntry { inner_widget } => {
+                let popup_block = Block::bordered().title("ADD/REMOVE TAG");
+                let centered_area =
+                    area.centered(Constraint::Percentage(60), Constraint::Percentage(20));
+                let clear = Clear {};
+                clear.render(centered_area, buf);
+                let inner_area = popup_block.inner(centered_area);
+                popup_block.render(centered_area, buf);
+                inner_widget.render(inner_area, buf);
+            }
         }
     }
 }

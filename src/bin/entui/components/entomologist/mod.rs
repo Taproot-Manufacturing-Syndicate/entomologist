@@ -57,6 +57,14 @@ impl Entry {
 }
 
 #[derive(Debug)]
+pub struct TagEntryWidget {}
+impl TagEntryWidget {
+    pub fn new() -> Self {
+        Self {}
+    }
+}
+
+#[derive(Debug)]
 pub struct StateSelectorWidget {
     list_state: RefCell<ListState>,
     selected_state: RefCell<State>,
