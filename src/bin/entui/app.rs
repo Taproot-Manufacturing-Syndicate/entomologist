@@ -289,6 +289,9 @@ impl App {
                     self.view_manager.issue_state_popup_toggle();
                 }
             }
+            KeyCode::Char('e') => {
+                todo!("edit issue or comment");
+            }
             KeyCode::Char('t') => {
                 todo!("add tags to issue");
             }
