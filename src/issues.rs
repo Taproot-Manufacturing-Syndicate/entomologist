@@ -45,7 +45,7 @@ impl Issues {
     /// For a mutable view use IssuesMut instead.
     pub fn new_from_git(git_ref: &str) -> Result<Self, Error> {
         let gitdb = crate::gitdb::GitDb::get(git_ref)?;
-        let issues = Self::new_from_dir(&gitdb.path())?;
+        let issues = Self::new_from_dir(gitdb.path())?;
         // Drop the GitDb, this destroys the underlying worktree.
         Ok(issues)
     }

@@ -34,14 +34,14 @@ impl IssuesMut {
     /// For an immutable read-only view use Issues instead.
     pub fn new_from_git(git_ref: &str) -> Result<Self, Error> {
         let gitdb_mut = crate::gitdb::GitDbMut::get(git_ref)?;
-        let issues = crate::Issues::new_from_dir(&gitdb_mut.path())?;
+        let issues = crate::Issues::new_from_dir(gitdb_mut.path())?;
         // The GitDbMut goes in the IssuesMut, so the underlying worktree survives as long as the
         // IssuesMut survives.
         Ok(Self { gitdb_mut, issues })
     }
 
     /// Get the path of the git worktree used as the backing store.
-    pub fn path(&self) -> std::path::PathBuf {
+    pub fn path(&self) -> &std::path::Path {
         self.gitdb_mut.path()
     }
 

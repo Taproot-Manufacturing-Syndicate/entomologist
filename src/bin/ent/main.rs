@@ -246,7 +246,7 @@ fn handle_command(
 
         Commands::New { description } => {
             let issues = entomologist::IssuesMut::new_from_git(git_ref)?;
-            match entomologist::issue::Issue::new(&issues.path(), description) {
+            match entomologist::issue::Issue::new(issues.path(), description) {
                 Err(entomologist::issue::IssueError::EmptyDescription) => {
                     println!("no new issue created");
                     return Ok(());
@@ -412,7 +412,7 @@ fn handle_command(
 
         Commands::Sync { remote } => {
             let issues = entomologist::IssuesMut::new_from_git(git_ref)?;
-            entomologist::git::sync(&issues.path(), remote, git_ref)?;
+            entomologist::git::sync(issues.path(), remote, git_ref)?;
             println!("synced {git_ref:?} with {remote:?}");
         }
 

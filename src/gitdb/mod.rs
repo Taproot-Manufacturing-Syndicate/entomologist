@@ -54,8 +54,8 @@ impl GitDb {
     }
 
     /// Get the path of the worktree.
-    pub fn path(&self) -> std::path::PathBuf {
-        self.worktree.path().into()
+    pub fn path(&self) -> &std::path::Path {
+        self.worktree.path()
     }
 }
 
@@ -70,8 +70,8 @@ impl GitDbMut {
     }
 
     /// Get the path of the worktree.
-    pub fn path(&self) -> std::path::PathBuf {
-        self.worktree.path().into()
+    pub fn path(&self) -> &std::path::Path {
+        self.worktree.path()
     }
 }
 
