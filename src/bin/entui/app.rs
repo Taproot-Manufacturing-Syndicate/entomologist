@@ -284,6 +284,7 @@ impl App {
             }
             KeyCode::Char('s') => {
                 if key_event.modifiers == KeyModifiers::CONTROL {
+                    self.events.send(AppEvent::Sync);
                 } else {
                     self.view_manager.issue_state_popup_toggle();
                 }
