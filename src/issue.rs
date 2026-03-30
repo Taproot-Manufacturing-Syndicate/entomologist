@@ -311,12 +311,7 @@ impl Issue {
         write!(state_file, "{new_state}")?;
         self.commit(&format!(
             "change state of issue {}, {} -> {}",
-            self.dir
-                .file_name()
-                .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?
-                .to_string_lossy(),
-            old_state,
-            new_state,
+            self.id, old_state, new_state,
         ))?;
         if new_state == State::Done {
             self.set_done_time(chrono::Local::now())?;
@@ -337,11 +332,7 @@ impl Issue {
         self.done_time = Some(done_time);
         self.commit(&format!(
             "set done-time of issue {} to {}",
-            self.dir
-                .file_name()
-                .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?
-                .to_string_lossy(),
-            done_time,
+            self.id, done_time,
         ))?;
         Ok(())
     }
@@ -358,12 +349,7 @@ impl Issue {
         write!(assignee_file, "{new_assignee}")?;
         self.commit(&format!(
             "change assignee of issue {}, {} -> {}",
-            self.dir
-                .file_name()
-                .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?
-                .to_string_lossy(),
-            old_assignee,
-            new_assignee,
+            self.id, old_assignee, new_assignee,
         ))?;
         Ok(())
     }
@@ -376,14 +362,7 @@ impl Issue {
         }
         self.tags.push(tag_string);
         self.tags.sort();
-        self.commit_tags(&format!(
-            "issue {} add tag {}",
-            self.dir
-                .file_name()
-                .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?
-                .to_string_lossy(),
-            tag
-        ))?;
+        self.commit_tags(&format!("issue {} add tag {}", self.id, tag))?;
         Ok(())
     }
 
@@ -394,14 +373,7 @@ impl Issue {
             return Err(IssueError::TagNotFound(tag_string));
         };
         self.tags.remove(index);
-        self.commit_tags(&format!(
-            "issue {} remove tag {}",
-            self.dir
-                .file_name()
-                .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?
-                .to_string_lossy(),
-            tag
-        ))?;
+        self.commit_tags(&format!("issue {} remove tag {}", self.id, tag))?;
         Ok(())
     }
 

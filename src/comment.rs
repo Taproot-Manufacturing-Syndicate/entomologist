@@ -143,15 +143,7 @@ impl Comment {
         if crate::git::worktree_is_dirty(&dir.to_string_lossy())? {
             crate::git::commit(
                 &dir,
-                &format!(
-                    "add comment {} on issue {}",
-                    comment.uuid,
-                    issue
-                        .dir
-                        .file_name()
-                        .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?
-                        .to_string_lossy(),
-                ),
+                &format!("add comment {} on issue {}", comment.uuid, issue.id),
             )?;
         }
 
