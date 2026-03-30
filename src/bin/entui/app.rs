@@ -214,7 +214,56 @@ impl ViewManager<'_> {
         if let Some(popup_state) = &mut self.popup_state {
            popup_state.handle_key_events(key_event)
         } else {
-            Ok(None)
+            match key_event.code {
+                KeyCode::Enter => {
+                    self.enter();
+                    Ok(None)
+                }
+                KeyCode::Esc => {
+                    self.escape();
+                    Ok(None)
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.scroll_up();
+                    Ok(None)
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.scroll_down();
+                    Ok(None)
+                }
+                KeyCode::Char('q') => {
+                    Ok(Some(AppEvent::Quit))
+                }
+                KeyCode::Char('n') => {
+                    Ok(Some(AppEvent::NewIssue))
+                }
+                KeyCode::Char('c') => {
+                    Ok(Some(AppEvent::AddComment))
+                }
+                KeyCode::Char('s') => {
+                    if key_event.modifiers == KeyModifiers::CONTROL {
+                        Ok(Some(AppEvent::Sync))
+                    } else {
+                        self.issue_state_popup_toggle();
+                        Ok(None)
+                    }
+                }
+                KeyCode::Char('e') => {
+                    todo!("edit issue or comment");
+                }
+                KeyCode::Char('t') => {
+                    self.show_tag_popup();
+                    Ok(None)
+                    // todo!("add tags to issue");
+                }
+                KeyCode::Char('a') => {
+                    todo!("add assignee to issue");
+                }
+                // Other handlers you could add here.
+                _ => {
+                    Ok(None)
+                }
+            }
         }
     }
 }
@@ -302,67 +351,18 @@ impl App<'_> {
 
     /// Handles the key events and updates the state of [`App`].
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<()> {
-        if self.redirect_text {
-            match key_event.code {
-                KeyCode::Esc => {
+        match key_event.code {
+            KeyCode::Char('c' | 'C') if key_event.modifiers == KeyModifiers::CONTROL => {
+                self.events.send(AppEvent::Quit);
+            }
+            key => {
+                // cursed
+                if let Some(event) = self.view_manager.handle_key_events(key_event)? {
+                    // TODO: this doesn't belong here
                     self.view_manager.escape();
                     self.redirect_text = false;
+                    self.events.send(event);
                 }
-                _ => {
-                    // cursed
-                    if let Some(event) = self.view_manager.handle_key_events(key_event)? {
-                        // TODO: this doesn't belong here
-                        self.view_manager.escape();
-                        self.redirect_text = false;
-                        self.events.send(event);
-                    }
-                }
-            }
-        }
-        else {
-            match key_event.code {
-                KeyCode::Enter => {
-                    self.view_manager.enter();
-                }
-                KeyCode::Esc => {
-                    self.view_manager.escape();
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.view_manager.scroll_up();
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    self.view_manager.scroll_down();
-                }
-                KeyCode::Char('q') => self.events.send(AppEvent::Quit),
-                KeyCode::Char('c' | 'C') if key_event.modifiers == KeyModifiers::CONTROL => {
-                    self.events.send(AppEvent::Quit)
-                }
-                KeyCode::Char('n') => {
-                    self.events.send(AppEvent::NewIssue);
-                }
-                KeyCode::Char('c') => {
-                    self.events.send(AppEvent::AddComment);
-                }
-                KeyCode::Char('s') => {
-                    if key_event.modifiers == KeyModifiers::CONTROL {
-                        self.events.send(AppEvent::Sync);
-                    } else {
-                        self.view_manager.issue_state_popup_toggle();
-                    }
-                }
-                KeyCode::Char('e') => {
-                    todo!("edit issue or comment");
-                }
-                KeyCode::Char('t') => {
-                    self.redirect_text = true;
-                    self.view_manager.show_tag_popup();
-                    // todo!("add tags to issue");
-                }
-                KeyCode::Char('a') => {
-                    todo!("add assignee to issue");
-                }
-                // Other handlers you could add here.
-                _ => {}
             }
         }
         Ok(())
