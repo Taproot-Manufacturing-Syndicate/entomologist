@@ -82,6 +82,15 @@ impl PopupState<'_> {
             _ => {}
         }
     }
+    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<()> {
+        match &self {
+            PopupState::TagEntry{inner_widget} => {
+                inner_widget.input(key_event);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug)]
@@ -192,13 +201,8 @@ impl ViewManager<'_> {
     }
 
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<()> {
-        if let Some(popup_state) = &self.popup_state {
-            match popup_state {
-                PopupState::TagEntry{inner_widget} => {
-                    inner_widget.input(key_event);
-                }
-                _ => {}
-            }
+        if let Some(popup_state) = &mut self.popup_state {
+            popup_state.handle_key_events(key_event)?;
         }
         Ok(())
     }
