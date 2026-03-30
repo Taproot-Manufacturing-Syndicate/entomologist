@@ -1,4 +1,4 @@
-add "views"
+entui: add "views" (issue filters & maybe sort)
 
 These can be local (e.g. in `~/.config/entomologist/config.toml`) or
 repo-wide (in `/config.toml` in the `entomologist-data` branch).
