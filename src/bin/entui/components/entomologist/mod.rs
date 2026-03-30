@@ -7,7 +7,10 @@ use entomologist::{
     Issues, IssuesMut,
 };
 use ratatui::widgets::ListState;
+use ratatui_textarea::TextArea;
 use thiserror::Error;
+
+use crossterm::event::KeyEvent;
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -57,10 +60,18 @@ impl Entry {
 }
 
 #[derive(Debug)]
-pub struct TagEntryWidget {}
-impl TagEntryWidget {
+pub struct TagEntryWidget<'a> {
+    pub textarea: RefCell<TextArea<'a>>,
+}
+impl TagEntryWidget<'_> {
     pub fn new() -> Self {
-        Self {}
+        Self {
+            textarea: RefCell::new(TextArea::default()),
+        }
+    }
+
+    pub fn input(&self, key_event: KeyEvent) {
+        self.textarea.borrow_mut().input(key_event);
     }
 }
 

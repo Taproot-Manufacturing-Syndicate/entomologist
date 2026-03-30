@@ -35,7 +35,7 @@ impl Widget for &ViewState {
     }
 }
 
-impl Widget for &PopupState {
+impl Widget for &PopupState<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         match &self {
             PopupState::StateSelection { inner_widget } => {
@@ -62,7 +62,7 @@ impl Widget for &PopupState {
     }
 }
 
-impl Widget for &ViewManager {
+impl Widget for &ViewManager<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.view_state.render(area, buf);
         if let Some(popup) = &self.popup_state {
@@ -71,7 +71,7 @@ impl Widget for &ViewManager {
     }
 }
 
-impl Widget for &App {
+impl Widget for &App<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.view_manager.render(area, buf);
     }

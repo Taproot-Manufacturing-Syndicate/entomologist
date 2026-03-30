@@ -79,13 +79,16 @@ impl Widget for &StateSelectorWidget {
     }
 }
 
-impl Widget for &TagEntryWidget {
+impl Widget for &TagEntryWidget<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let mut textarea = TextArea::default();
-        textarea.set_cursor_line_style(Style::default());
-        textarea.set_placeholder_text("Enter a +tag or -tag");
+        self.textarea
+            .borrow_mut()
+            .set_cursor_line_style(Style::default());
+        self.textarea
+            .borrow_mut()
+            .set_placeholder_text("Enter a +tag or -tag");
         // let layout = Layout::default().constraints([Constraint::Length(3), Constraint::Min(1)]);
-        textarea.render(area, buf);
+        self.textarea.borrow().render(area, buf);
     }
 }
 

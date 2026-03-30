@@ -2,7 +2,8 @@ use crate::components::entomologist::{EntManager, CommentsList, Entry, IssuesLis
 use crate::event::{AppEvent, Event, EventHandler, EventManager};
 use ratatui::DefaultTerminal;
 
-use crossterm::{cursor, terminal::{enable_raw_mode, disable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen}, event::{KeyCode, KeyEvent, KeyModifiers}};
+use ratatui::crossterm::event::KeyEvent;
+use crossterm::{cursor, terminal::{enable_raw_mode, disable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen}, event::{KeyCode, KeyModifiers}};
 use thiserror::Error;
 
 use std::io::{Stdout, stdout};
@@ -59,12 +60,12 @@ impl ViewState {
 }
 
 #[derive(Debug)]
-pub enum PopupState {
+pub enum PopupState<'a> {
     StateSelection{inner_widget: StateSelectorWidget},
-    TagEntry{inner_widget: TagEntryWidget},
+    TagEntry{inner_widget: TagEntryWidget<'a>},
 }
 
-impl PopupState {
+impl PopupState<'_> {
     fn scroll_up(&self) {
         match &self {
             PopupState::StateSelection{ inner_widget } => {
@@ -84,13 +85,13 @@ impl PopupState {
 }
 
 #[derive(Debug)]
-pub struct ViewManager {
+pub struct ViewManager<'a> {
     // TODO: make these not need publicity
     pub view_state: ViewState,
-    pub popup_state: Option<PopupState>,
+    pub popup_state: Option<PopupState<'a>>,
 }
 
-impl Default for ViewManager {
+impl Default for ViewManager<'_> {
     fn default() -> Self {
         Self {
             view_state: ViewState::default(),
@@ -99,7 +100,7 @@ impl Default for ViewManager {
     }
 }
 
-impl ViewManager {
+impl ViewManager<'_> {
     pub fn scroll_up(&self) {
         if let Some(popup_state) = &self.popup_state {
             popup_state.scroll_up();
@@ -189,24 +190,37 @@ impl ViewManager {
             
         }
     }
+
+    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<()> {
+        if let Some(popup_state) = &self.popup_state {
+            match popup_state {
+                PopupState::TagEntry{inner_widget} => {
+                    inner_widget.input(key_event);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Application.
 #[derive(Debug)]
-pub struct App {
+pub struct App<'a> {
     /// Is the application running?
     pub running: bool,
     /// Event handler.
     pub events: EventManager,
 
-    pub view_manager: ViewManager,
+    pub view_manager: ViewManager<'a>,
 
     pub ent_manager: EntManager,
 
-    // pub view_state: ViewState,
+    pub redirect_text: bool,
+
 }
 
-impl App {
+impl App<'_> {
     pub fn start_tui(&mut self, terminal: &mut DefaultTerminal) -> color_eyre::Result<()> {
         enable_raw_mode()?;
         crossterm::execute!(stdout(), EnterAlternateScreen, cursor::Hide)?;
@@ -228,6 +242,7 @@ impl App {
             // TODO: .unwrap() as laziness
             view_manager: ViewManager::default(),
             ent_manager: EntManager::new("origin", "entomologist-data"),
+            redirect_text: false,
         })
     }
 
@@ -267,48 +282,62 @@ impl App {
 
     /// Handles the key events and updates the state of [`App`].
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<()> {
-        match key_event.code {
-            KeyCode::Char('q') => self.events.send(AppEvent::Quit),
-            KeyCode::Char('c' | 'C') if key_event.modifiers == KeyModifiers::CONTROL => {
-                self.events.send(AppEvent::Quit)
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.view_manager.scroll_up();
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.view_manager.scroll_down();
-            }
-            KeyCode::Enter => {
-                self.view_manager.enter();
-            }
-            KeyCode::Esc => {
-                self.view_manager.escape();
-            }
-            KeyCode::Char('n') => {
-                self.events.send(AppEvent::NewIssue);
-            }
-            KeyCode::Char('c') => {
-                self.events.send(AppEvent::AddComment);
-            }
-            KeyCode::Char('s') => {
-                if key_event.modifiers == KeyModifiers::CONTROL {
-                    self.events.send(AppEvent::Sync);
-                } else {
-                    self.view_manager.issue_state_popup_toggle();
+        if self.redirect_text {
+            match key_event.code {
+                KeyCode::Esc => {
+                    self.view_manager.escape();
+                    self.redirect_text = false;
+                }
+                _ => {
+                    self.view_manager.handle_key_events(key_event);
                 }
             }
-            KeyCode::Char('e') => {
-                todo!("edit issue or comment");
+        }
+        else {
+            match key_event.code {
+                KeyCode::Enter => {
+                    self.view_manager.enter();
+                }
+                KeyCode::Esc => {
+                    self.view_manager.escape();
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.view_manager.scroll_up();
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.view_manager.scroll_down();
+                }
+                KeyCode::Char('q') => self.events.send(AppEvent::Quit),
+                KeyCode::Char('c' | 'C') if key_event.modifiers == KeyModifiers::CONTROL => {
+                    self.events.send(AppEvent::Quit)
+                }
+                KeyCode::Char('n') => {
+                    self.events.send(AppEvent::NewIssue);
+                }
+                KeyCode::Char('c') => {
+                    self.events.send(AppEvent::AddComment);
+                }
+                KeyCode::Char('s') => {
+                    if key_event.modifiers == KeyModifiers::CONTROL {
+                        self.events.send(AppEvent::Sync);
+                    } else {
+                        self.view_manager.issue_state_popup_toggle();
+                    }
+                }
+                KeyCode::Char('e') => {
+                    todo!("edit issue or comment");
+                }
+                KeyCode::Char('t') => {
+                    self.redirect_text = true;
+                    self.view_manager.show_tag_popup();
+                    // todo!("add tags to issue");
+                }
+                KeyCode::Char('a') => {
+                    todo!("add assignee to issue");
+                }
+                // Other handlers you could add here.
+                _ => {}
             }
-            KeyCode::Char('t') => {
-                self.view_manager.show_tag_popup();
-                // todo!("add tags to issue");
-            }
-            KeyCode::Char('a') => {
-                todo!("add assignee to issue");
-            }
-            // Other handlers you could add here.
-            _ => {}
         }
         Ok(())
     }
