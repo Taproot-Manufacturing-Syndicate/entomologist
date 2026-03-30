@@ -321,6 +321,7 @@ impl Issue {
         if new_state == State::Done {
             self.set_done_time(chrono::Local::now())?;
         }
+        self.state = new_state;
         Ok(())
     }
 
