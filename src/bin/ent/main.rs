@@ -39,7 +39,7 @@ enum Commands {
         /// including all tags and excluding none.
         ///
         /// "done-time": Time range of issue completion, in the form
-        /// "[START]..[END]".  Includes issues that were marked Done
+        /// `[START]..[END]`.  Includes issues that were marked Done
         /// between START and END.  START and END are both in RFC 3339
         /// format, e.g. "YYYY-MM-DDTHH:MM:SS[+-]HH:MM".  If START
         /// is omitted, defaults to the beginning of time.  If END is
