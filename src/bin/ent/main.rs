@@ -160,7 +160,7 @@ fn handle_command(
 
                 // This issue passed all the filters, include it in list.
                 uuids_by_state
-                    .entry(issue.state.clone())
+                    .entry(issue.state)
                     .or_default()
                     .push(uuid);
             }
@@ -174,7 +174,7 @@ fn handle_command(
                 State::Done,
                 State::WontDo,
             ] {
-                let these_uuids = uuids_by_state.entry(state.clone()).or_default();
+                let these_uuids = uuids_by_state.entry(state).or_default();
                 if these_uuids.is_empty() {
                     continue;
                 }
@@ -359,8 +359,8 @@ fn handle_command(
                 let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
                 match issues.get_issue_mut(issue_id) {
                     Some(issue) => {
-                        let current_state = issue.state.clone();
-                        issue.set_state(new_state.clone())?;
+                        let current_state = issue.state;
+                        issue.set_state(*new_state)?;
                         println!("issue: {issue_id}");
                         println!("state: {current_state} -> {new_state}");
                     }
