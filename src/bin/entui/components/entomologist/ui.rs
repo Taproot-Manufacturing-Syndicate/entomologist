@@ -86,7 +86,7 @@ impl Widget for &TagEntryWidget<'_> {
             .set_cursor_line_style(Style::default());
         self.textarea
             .borrow_mut()
-            .set_placeholder_text("Enter a +tag or -tag");
+            .set_placeholder_text("Enter a tag or -tag");
         // let layout = Layout::default().constraints([Constraint::Length(3), Constraint::Min(1)]);
         self.textarea.borrow().render(area, buf);
     }

@@ -82,14 +82,24 @@ impl PopupState<'_> {
             _ => {}
         }
     }
-    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<()> {
+    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
         match &self {
             PopupState::TagEntry{inner_widget} => {
-                inner_widget.input(key_event);
+                match key_event.code {
+                    KeyCode::Enter => {
+                        let text = inner_widget.get_tag_string();
+                        Ok(Some(AppEvent::Tag(text)))
+                    },
+                    _ => {
+                        inner_widget.input(key_event);
+                        Ok(None)
+                    }
+                }
             }
-            _ => {}
+            _ => {                
+                Ok(None)
+            }
         }
-        Ok(())
     }
 }
 
@@ -200,11 +210,12 @@ impl ViewManager<'_> {
         }
     }
 
-    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<()> {
+    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
         if let Some(popup_state) = &mut self.popup_state {
-            popup_state.handle_key_events(key_event)?;
+           popup_state.handle_key_events(key_event)
+        } else {
+            Ok(None)
         }
-        Ok(())
     }
 }
 
@@ -278,6 +289,11 @@ impl App<'_> {
                         }
                         self.start_tui(&mut terminal)?;
                     }
+                    AppEvent::Tag(tag_string) => {
+                        if let Some(issue) = self.view_manager.get_selected_issue() {
+                            self.ent_manager.add_tag(&issue.id, &tag_string)?;
+                        }
+                    }
                 },
             }
         }
@@ -293,7 +309,13 @@ impl App<'_> {
                     self.redirect_text = false;
                 }
                 _ => {
-                    self.view_manager.handle_key_events(key_event);
+                    // cursed
+                    if let Some(event) = self.view_manager.handle_key_events(key_event)? {
+                        // TODO: this doesn't belong here
+                        self.view_manager.escape();
+                        self.redirect_text = false;
+                        self.events.send(event);
+                    }
                 }
             }
         }

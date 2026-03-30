@@ -39,6 +39,7 @@ pub enum AppEvent {
     Sync,
     NewIssue,
     AddComment,
+    Tag(String),
 }
 
 #[derive(Debug)]

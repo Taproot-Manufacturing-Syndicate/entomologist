@@ -20,6 +20,8 @@ pub enum Error {
     EntMutIssuesError(#[from] entomologist::issues_mut::Error),
     #[error("invalid issue")]
     InvalidIssue,
+    #[error("invalid tag")]
+    InvalidTag,
     #[error(transparent)]
     GitError(#[from] entomologist::git::GitError),
     #[error(transparent)]
@@ -72,6 +74,10 @@ impl TagEntryWidget<'_> {
 
     pub fn input(&self, key_event: KeyEvent) {
         self.textarea.borrow_mut().input(key_event);
+    }
+
+    pub fn get_tag_string(&self) -> String {
+        self.textarea.borrow().lines()[0].clone()
     }
 }
 
@@ -330,5 +336,21 @@ impl EntManager {
         } else {
             Err(Error::InvalidIssue)
         }
+    }
+
+    pub fn add_tag(&self, issue_id: &IssueHandle, tag: &str) -> Result<(), Error> {
+        if tag.is_empty() {
+            return Err(Error::InvalidTag);
+        }
+        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let Some(issue) = issues.get_issue_mut(issue_id) else {
+            return Err(Error::InvalidIssue);
+        };
+        if let Some(tag) = tag.strip_prefix('-') {
+            issue.remove_tag(tag)?;
+        } else {
+            issue.add_tag(tag)?;
+        }
+        Ok(())
     }
 }
