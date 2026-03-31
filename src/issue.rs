@@ -209,13 +209,13 @@ impl Issue {
         self.comments.iter().find(|c| c.uuid == comment_uuid)
     }
 
-    /// Add a new Comment to the Issue.  Commits.
-    pub fn add_comment(
-        &mut self,
-        description: &Option<String>,
-    ) -> Result<crate::comment::Comment, IssueError> {
+    /// Add a new Comment to the Issue.  Commits.  Returns the UUID of
+    /// the new Comment.
+    pub fn add_comment(&mut self, description: &Option<String>) -> Result<String, IssueError> {
         let comment = crate::comment::Comment::new(self, description)?;
-        Ok(comment)
+        let comment_uuid = comment.uuid.clone();
+        self.comments.push(comment);
+        Ok(comment_uuid)
     }
 
     /// Create a new Issue in an Issues database specified by a directory.

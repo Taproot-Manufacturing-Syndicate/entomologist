@@ -401,11 +401,8 @@ fn handle_command(
                 Err(e) => {
                     return Err(e.into());
                 }
-                Ok(comment) => {
-                    println!(
-                        "created new comment {} on issue {}",
-                        &comment.uuid, &issue_id
-                    );
+                Ok(comment_id) => {
+                    println!("created new comment {} on issue {}", &comment_id, &issue_id);
                 }
             }
         }
