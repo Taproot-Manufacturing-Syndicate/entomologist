@@ -402,39 +402,29 @@ impl Issue {
                     return Ok(());
                 }
                 v.push(dep.clone());
+                v.sort(); // FIXME: bogus
             }
             None => self.dependencies = Some(vec![dep.clone()]),
         }
-        let mut dir = std::path::PathBuf::from(&self.dir);
-        dir.push("dependencies");
-        if !dir.exists() {
-            std::fs::create_dir(&dir)?;
-        }
-
-        dir.push(dep.clone());
-
-        if !dir.exists() {
-            std::fs::File::create(&dir)?;
-            self.commit(&format!("add dep {} to issue {}", dep, self.id))?;
-        } else {
-            Err(IssueError::DepExists)?;
-        }
-        Ok(())
+        self.commit_dependencies(&format!("add dep {} to issue {}", dep, self.id))
     }
 
     pub fn remove_dependency(&mut self, dep: IssueHandle) -> Result<(), IssueError> {
         match &mut self.dependencies {
             Some(v) => {
                 if let Some(i) = v.iter().position(|d| d == &dep) {
+                    let dependency_id = v[i].clone();
                     v.remove(i);
+                    self.commit_dependencies(&format!(
+                        "remove dep {} from issue {}",
+                        dependency_id, self.id
+                    ))
                 } else {
-                    Err(IssueError::DepNotFound)?;
+                    Err(IssueError::DepNotFound)
                 }
             }
-            None => Err(IssueError::DepNotFound)?,
+            None => Err(IssueError::DepNotFound),
         }
-        self.commit(&format!("remove dep {} from issue {}", dep, self.id))?;
-        Ok(())
     }
 }
 
@@ -611,6 +601,26 @@ impl Issue {
             let mut tag_filename = tags_dir_name.clone();
             tag_filename.push(Issue::tag_to_filename(tag));
             std::fs::File::create(&tag_filename)?;
+        }
+        self.commit(commit_message)?;
+        Ok(())
+    }
+
+    fn commit_dependencies(&self, commit_message: &str) -> Result<(), IssueError> {
+        let mut dependency_dir_name = self.dir.clone();
+        dependency_dir_name.push("dependencies");
+        match std::fs::remove_dir_all(&dependency_dir_name) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+            Ok(_) => (),
+        }
+        std::fs::create_dir(&dependency_dir_name)?;
+        if let Some(dependencies) = &self.dependencies {
+            for dependency in dependencies {
+                let mut dependency_filename = dependency_dir_name.clone();
+                dependency_filename.push(dependency);
+                std::fs::File::create(&dependency_filename)?;
+            }
         }
         self.commit(commit_message)?;
         Ok(())
