@@ -397,7 +397,12 @@ impl Issue {
             Err(IssueError::DepSelf)?;
         }
         match &mut self.dependencies {
-            Some(v) => v.push(dep.clone()),
+            Some(v) => {
+                if v.contains(&dep) {
+                    return Ok(());
+                }
+                v.push(dep.clone());
+            }
             None => self.dependencies = Some(vec![dep.clone()]),
         }
         let mut dir = std::path::PathBuf::from(&self.dir);
