@@ -302,9 +302,6 @@ pub struct App<'a> {
     pub view_manager: ViewManager<'a>,
 
     pub ent_manager: EntManager,
-
-    pub redirect_text: bool,
-
 }
 
 impl App<'_> {
@@ -329,7 +326,6 @@ impl App<'_> {
             // TODO: .unwrap() as laziness
             view_manager: ViewManager::default(),
             ent_manager: EntManager::new("origin", "entomologist-data"),
-            redirect_text: false,
         })
     }
 
@@ -388,7 +384,6 @@ impl App<'_> {
                 if let Some(event) = self.view_manager.handle_key_events(key_event)? {
                     // TODO: this doesn't belong here
                     self.view_manager.escape();
-                    self.redirect_text = false;
                     self.events.send(event);
                 }
             }
