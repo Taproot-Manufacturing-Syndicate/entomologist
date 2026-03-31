@@ -1,0 +1,5 @@
+better sorting of Issues in main list view
+
+Like `ent list`: sort first by state, then by creation_time
+
+Unclear how to do that in ratatui.
