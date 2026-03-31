@@ -99,6 +99,7 @@ impl TextEntryPopup<'_> {
         match key_event.code {
             KeyCode::Enter => {
                 let text = self.get_input_string();
+                // TODO: this needs to return something else
                 Ok(Some(AppEvent::Tag(text)))
             }
             _ => {
