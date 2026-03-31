@@ -343,6 +343,7 @@ impl Issue {
             Some(assignee) => assignee.clone(),
             None => String::from("None"),
         };
+        self.assignee = Some(String::from(new_assignee));
         let mut assignee_filename = std::path::PathBuf::from(&self.dir);
         assignee_filename.push("assignee");
         let mut assignee_file = std::fs::File::create(&assignee_filename)?;
