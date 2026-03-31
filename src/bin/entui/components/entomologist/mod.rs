@@ -62,12 +62,14 @@ impl Entry {
 }
 
 #[derive(Debug)]
-pub struct TagEntryWidget<'a> {
+pub struct TextEntryPopup<'a> {
+    pub title: String,
     pub textarea: RefCell<TextArea<'a>>,
 }
-impl TagEntryWidget<'_> {
-    pub fn new() -> Self {
+impl TextEntryPopup<'_> {
+    pub fn new(title: &str) -> Self {
         Self {
+            title: String::from(title),
             textarea: RefCell::new(TextArea::default()),
         }
     }
@@ -78,6 +80,10 @@ impl TagEntryWidget<'_> {
 
     pub fn get_tag_string(&self) -> String {
         self.textarea.borrow().lines()[0].clone()
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
     }
 }
 

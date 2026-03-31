@@ -15,7 +15,7 @@ use entomologist::issue::{Issue, State};
 use tui_widget_list::{ListBuilder, ListView};
 
 use crate::components::entomologist::{
-    CommentEntry, CommentsList, Entry, IssuesList, StateSelectorWidget, TagEntryWidget,
+    CommentEntry, CommentsList, Entry, IssuesList, StateSelectorWidget, TextEntryPopup,
 };
 
 use ratatui_textarea::TextArea;
@@ -79,7 +79,7 @@ impl Widget for &StateSelectorWidget {
     }
 }
 
-impl Widget for &TagEntryWidget<'_> {
+impl Widget for &TextEntryPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.textarea
             .borrow_mut()

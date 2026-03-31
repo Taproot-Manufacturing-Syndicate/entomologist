@@ -1,4 +1,4 @@
-use crate::components::entomologist::{EntManager, CommentsList, Entry, IssuesList, StateSelectorWidget, TagEntryWidget};
+use crate::components::entomologist::{EntManager, CommentsList, Entry, IssuesList, StateSelectorWidget, TextEntryPopup};
 use crate::event::{AppEvent, Event, EventHandler, EventManager};
 use ratatui::DefaultTerminal;
 
@@ -62,7 +62,7 @@ impl ViewState {
 #[derive(Debug)]
 pub enum PopupState<'a> {
     StateSelection{inner_widget: StateSelectorWidget},
-    TagEntry{inner_widget: TagEntryWidget<'a>},
+    TagEntry{inner_widget: TextEntryPopup<'a>},
 }
 
 impl PopupState<'_> {
@@ -195,7 +195,7 @@ impl ViewManager<'_> {
     }
 
     pub fn show_tag_popup(&mut self) {
-        self.popup_state = Some(PopupState::TagEntry{inner_widget: TagEntryWidget::new()});
+        self.popup_state = Some(PopupState::TagEntry{inner_widget: TextEntryPopup::new("ADD/REMOVE TAGS")});
     }
 
     pub fn get_selected_issue(&self) -> Option<Entry> {
@@ -254,7 +254,6 @@ impl ViewManager<'_> {
                 KeyCode::Char('t') => {
                     self.show_tag_popup();
                     Ok(None)
-                    // todo!("add tags to issue");
                 }
                 KeyCode::Char('a') => {
                     todo!("add assignee to issue");
