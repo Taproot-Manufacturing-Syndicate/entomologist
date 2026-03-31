@@ -229,7 +229,13 @@ impl ViewManager<'_> {
 
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
         if let Some(popup_state) = &mut self.popup_state {
-           popup_state.handle_key_events(key_event)
+            match key_event.code {
+                KeyCode::Esc => {
+                    self.escape();
+                    Ok(None)
+                }
+                _ => popup_state.handle_key_events(key_event)
+            }
         } else {
             match key_event.code {
                 KeyCode::Enter => {
