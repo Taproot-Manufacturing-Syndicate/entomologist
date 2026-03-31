@@ -322,11 +322,9 @@ impl App<'_> {
                         self.ent_manager.create_issue()?;                
                         self.start_tui(&mut terminal)?;
                     }
-                    AppEvent::AddComment => {
+                    AppEvent::AddComment(issue_id) => {
                         self.stop_tui(&mut terminal)?;
-                        if let Some(issue) = self.view_manager.get_selected_issue() {
-                            self.ent_manager.add_comment(&issue.id)?;                
-                        }
+                        self.ent_manager.add_comment(&issue_id)?;                
                         self.start_tui(&mut terminal)?;
                     }
                     AppEvent::Tag(tag_string) => {

@@ -318,7 +318,13 @@ impl OverviewWidget {
             }
             KeyCode::Char('q') => Ok(Some(AppEvent::Quit)),
             KeyCode::Char('n') => Ok(Some(AppEvent::NewIssue)),
-            KeyCode::Char('c') => Ok(Some(AppEvent::AddComment)),
+            KeyCode::Char('c') => {
+                if let Some(issue) = self.get_selected() {
+                    Ok(Some(AppEvent::AddComment(issue.id)))
+                } else {
+                    Ok(None)
+                }
+            }
             KeyCode::Char('e') => {
                 todo!("edit issue or comment");
             }

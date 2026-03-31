@@ -9,6 +9,8 @@ use tokio::sync::{mpsc};
 
 use crate::components::entomologist::Entry;
 
+use entomologist::issue::IssueHandle;
+
 /// The frequency at which tick events are emitted.
 const TICK_FPS: f64 = 30.0;
 
@@ -40,7 +42,7 @@ pub enum AppEvent {
     Quit,
     Sync,
     NewIssue,
-    AddComment,
+    AddComment(IssueHandle),
     // UpdateIssueState(Entry),
     Tag(String),
     Assign(String),
