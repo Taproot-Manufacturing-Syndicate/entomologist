@@ -53,6 +53,9 @@ pub enum Error {
 
     #[error(transparent)]
     Worktree(#[from] worktree::Error),
+
+    #[error("Git repo has no HEAD, make a commit and try again (e.g. 'git commit --allow-empty -m \"I need a HEAD\"')")]
+    NoHead,
 }
 
 impl GitDb {
@@ -139,6 +142,11 @@ fn create_orphan_branch_at_path(
     branch: &str,
     worktree_path: &std::path::Path,
 ) -> Result<(), Error> {
+    // FIXME: This code currently relies on a valid HEAD ref :-(
+    if !crate::git::git_branch_exists("HEAD")? {
+        return Err(Error::NoHead);
+    }
+
     let worktree_dir = worktree_path.to_string_lossy();
 
     // Create a worktree at the path, with a detached head.

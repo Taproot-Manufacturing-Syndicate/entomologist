@@ -114,7 +114,7 @@ pub fn git_worktree_prune() -> Result<(), GitError> {
 
 pub fn git_branch_exists(branch: &str) -> Result<bool, GitError> {
     let result = std::process::Command::new("git")
-        .args(["show-ref", "--quiet", branch])
+        .args(["rev-parse", branch])
         .output()?;
     Ok(result.status.success())
 }
