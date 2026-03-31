@@ -1,4 +1,4 @@
-use crate::components::entomologist::{EntManager, CommentsList, Entry, IssuesList, StateSelectorWidget, TextEntryPopup};
+use crate::components::entomologist::{EntManager, CommentsList, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget, TextEntryPopup};
 use crate::event::{AppEvent, Event, EventHandler, EventManager};
 use ratatui::DefaultTerminal;
 
@@ -18,42 +18,46 @@ pub enum Error {
 /// view states
 #[derive(Debug)]
 pub enum ViewState {
-    Overview {
-        issue_list: IssuesList,
-    },
-    Issue {
-        issue: Entry,
-        comments: CommentsList,
-    },
+    Overview(OverviewWidget),
+    IssueDetail(IssueDetailWidget),
 }
 
 impl Default for ViewState {
     fn default() -> Self {
-        ViewState::Overview {
-            // TODO: unwrap as lazy
-            issue_list: IssuesList::new().unwrap(),
-        }
+        // TODO: unwrap as lazy
+        ViewState::Overview(OverviewWidget::new().unwrap())
     }
 }
 
 impl ViewState {
     pub fn scroll_up(&self) {
         match &self {
-            ViewState::Overview {issue_list} => {
-                issue_list.select_next();
+            ViewState::Overview(widget) => {
+                widget.select_next();
             }
-            ViewState::Issue{comments, ..} => {
-                comments.scroll_up();
+            ViewState::IssueDetail(widget) => {
+                widget.scroll_up();
             },
         }
     }
     pub fn scroll_down(&self) {
         match &self {
-            ViewState::Overview {issue_list} => {
-                issue_list.select_previous();
+            ViewState::Overview(widget) => {
+                widget.select_previous();
             }
-            ViewState::Issue{comments, ..} => {
-                comments.scroll_down();
+            ViewState::IssueDetail(widget) => {
+                widget.scroll_down();
+            }
+        }
+    }
+
+    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
+        match self {
+            ViewState::Overview(widget) => {
+                widget.handle_key_events(key_event)
+            }
+            ViewState::IssueDetail(widget) => {
+                widget.handle_key_events(key_event)
             }
         }
     }
@@ -84,30 +88,15 @@ impl PopupState<'_> {
         }
     }
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
-        match &self {
+        match self {
+            PopupState::StateSelection{inner_widget} => {
+                inner_widget.handle_key_events(key_event)
+            }
             PopupState::TagEntry{inner_widget} => {
-                match key_event.code {
-                    KeyCode::Enter => {
-                        let text = inner_widget.get_input_string();
-                        Ok(Some(AppEvent::Tag(text)))
-                    },
-                    _ => {
-                        inner_widget.input(key_event);
-                        Ok(None)
-                    }
-                }
+                inner_widget.handle_key_events(key_event)
             }
             PopupState::AssigneeEntry{inner_widget} => {
-                match key_event.code {
-                    KeyCode::Enter => {
-                        let text = inner_widget.get_input_string();
-                        Ok(Some(AppEvent::Assign(text)))
-                    },
-                    _ => {
-                        inner_widget.input(key_event);
-                        Ok(None)
-                    }
-                }
+                inner_widget.handle_key_events(key_event)
             }
             _ => {                
                 Ok(None)
@@ -133,6 +122,12 @@ impl Default for ViewManager<'_> {
 }
 
 impl ViewManager<'_> {
+    pub fn view_issue(&mut self, issue: Entry) {
+        if let Ok(widget) = IssueDetailWidget::new(issue) {
+            self.view_state = ViewState::IssueDetail(widget);
+        }
+    }
+    
     pub fn scroll_up(&self) {
         if let Some(popup_state) = &self.popup_state {
             popup_state.scroll_up();
@@ -165,16 +160,16 @@ impl ViewManager<'_> {
                     let state = inner_widget.get_selected();
                     // TODO: this is super gross
                     match &self.view_state {
-                        ViewState::Overview {issue_list} => {
-                            if let Some(mut issue) = issue_list.get_selected() {
+                        ViewState::Overview(widget) => {
+                            if let Some(mut issue) = widget.get_selected() {
                                 issue.state = state;
                                 // TODO: handle this error
                                 issue.write_issue_to_db();
                             }
                         }
-                        ViewState::Issue{issue, ..} => {
+                        ViewState::IssueDetail(widget) => {
                                 // TODO: yuck - don't clone here. 
-                                let mut tmp_issue = issue.clone();
+                                let mut tmp_issue = widget.get_issue();
                                 tmp_issue.state = state;
                                 // TODO: handle this error
                                 tmp_issue.write_issue_to_db();
@@ -187,24 +182,26 @@ impl ViewManager<'_> {
         }
         else {
             match &self.view_state {    
-                ViewState::Overview {issue_list} => {
-                    if let Some(issue) = issue_list.get_selected() {
-                        if let Ok(comments) = CommentsList::new(issue.clone()) {
-                            self.view_state = ViewState::Issue { issue, comments };
+                ViewState::Overview(widget) => {
+                    if let Some(issue) = widget.get_selected() {
+                        if let Ok(widget) = IssueDetailWidget::new(issue) {
+                            self.view_state = ViewState::IssueDetail(widget);
                         }
                     }
                 }
-                ViewState::Issue{..} => {
+                ViewState::IssueDetail(_) => {
                 }
             }
         }
     }
 
     pub fn issue_state_popup_toggle(&mut self) {
-         match &self.popup_state {
-             Some(_) => self.popup_state = None,
-             None => self.popup_state = Some(PopupState::StateSelection{inner_widget: StateSelectorWidget::new()}),
-         }
+        if let Some(issue) = self.get_selected_issue() {
+            match &self.popup_state {
+                Some(_) => self.popup_state = None,
+                None => self.popup_state = Some(PopupState::StateSelection{inner_widget: StateSelectorWidget::new(issue)}),
+            }
+        }
     }
 
     pub fn show_tag_popup(&mut self) {
@@ -217,74 +214,49 @@ impl ViewManager<'_> {
 
     pub fn get_selected_issue(&self) -> Option<Entry> {
         match &self.view_state {
-                ViewState::Overview {issue_list} => {
-                    issue_list.get_selected()
+                ViewState::Overview(widget) => {
+                    widget.get_selected()
                 }
-                ViewState::Issue{issue, ..} => {
-                    Some(issue.clone())
+                ViewState::IssueDetail(widget) => {
+                    Some(widget.get_issue())
                 }
             
         }
     }
 
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
-        if let Some(popup_state) = &mut self.popup_state {
-            match key_event.code {
-                KeyCode::Esc => {
-                    self.escape();
-                    Ok(None)
-                }
-                _ => popup_state.handle_key_events(key_event)
+        // first, handle view-manager key events:        
+        match key_event.code {
+            KeyCode::Esc => {
+                self.escape();
+                Ok(None)
             }
-        } else {
-            match key_event.code {
-                KeyCode::Enter => {
-                    self.enter();
-                    Ok(None)
-                }
-                KeyCode::Esc => {
-                    self.escape();
-                    Ok(None)
-                }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.scroll_up();
-                    Ok(None)
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    self.scroll_down();
-                    Ok(None)
-                }
-                KeyCode::Char('q') => {
-                    Ok(Some(AppEvent::Quit))
-                }
-                KeyCode::Char('n') => {
-                    Ok(Some(AppEvent::NewIssue))
-                }
-                KeyCode::Char('c') => {
-                    Ok(Some(AppEvent::AddComment))
-                }
-                KeyCode::Char('s') => {
-                    if key_event.modifiers == KeyModifiers::CONTROL {
-                        Ok(Some(AppEvent::Sync))
-                    } else {
-                        self.issue_state_popup_toggle();
-                        Ok(None)
+            // pass everything else off to the other sub-systems 
+            key => {
+                if let Some(popup_state) = &mut self.popup_state {
+                    popup_state.handle_key_events(key_event)
+                } else {
+                    // TODO: this is still kind of gross, move these handlers
+                    // elsewhere maybe
+                    match key {
+                        KeyCode::Char('s') => {
+                            if key_event.modifiers == KeyModifiers::CONTROL {
+                                Ok(Some(AppEvent::Sync))
+                            } else {
+                                self.issue_state_popup_toggle();
+                                Ok(None)
+                            }
+                        }
+                        KeyCode::Char('t') => {
+                            self.show_tag_popup();
+                            Ok(None)
+                        }
+                        KeyCode::Char('a') => {
+                            self.show_assignee_popup();
+                            Ok(None)
+                        }
+                        _ => self.view_state.handle_key_events(key_event)
                     }
-                }
-                KeyCode::Char('e') => {
-                    todo!("edit issue or comment");
-                }
-                KeyCode::Char('t') => {
-                    self.show_tag_popup();
-                    Ok(None)
-                }
-                KeyCode::Char('a') => {
-                    self.show_assignee_popup();
-                    Ok(None)
-                }
-                // Other handlers you could add here.
-                _ => {
-                    Ok(None)
                 }
             }
         }
@@ -366,6 +338,9 @@ impl App<'_> {
                         if let Some(issue) = self.view_manager.get_selected_issue() {
                             self.ent_manager.assign(&issue.id, &assign_string)?;
                         }
+                    }
+                    AppEvent::View(entry) => {
+                        self.view_manager.view_issue(entry);
                     }
                 },
             }

@@ -10,7 +10,12 @@ use ratatui::widgets::ListState;
 use ratatui_textarea::TextArea;
 use thiserror::Error;
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent};
+
+use strum::IntoEnumIterator;
+
+// TODO: maybe have this return a entomologist widget event or something
+use crate::event::AppEvent;
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -87,19 +92,40 @@ impl TextEntryPopup<'_> {
     pub fn title(&self) -> &str {
         &self.title
     }
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<AppEvent>> {
+        match key_event.code {
+            KeyCode::Enter => {
+                let text = self.get_input_string();
+                Ok(Some(AppEvent::Tag(text)))
+            }
+            _ => {
+                self.input(key_event);
+                Ok(None)
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
 pub struct StateSelectorWidget {
     list_state: RefCell<ListState>,
     selected_state: RefCell<State>,
+    issue: Entry,
 }
 
 impl StateSelectorWidget {
-    pub fn new() -> Self {
+    pub fn new(issue: Entry) -> Self {
+        let index = State::iter().position(|s| s == issue.state);
+        let mut list_state = ListState::default();
+        list_state.select(index);
+
         Self {
-            list_state: RefCell::new(ListState::default()),
+            list_state: RefCell::new(list_state),
             selected_state: RefCell::new(State::New),
+            issue,
         }
     }
 
@@ -113,6 +139,22 @@ impl StateSelectorWidget {
 
     pub fn get_selected(&self) -> State {
         self.selected_state.borrow().clone()
+    }
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<AppEvent>> {
+        match key_event.code {
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.scroll_up();
+                Ok(None)
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.scroll_down();
+                Ok(None)
+            }
+            _ => Ok(None),
+        }
     }
 }
 
@@ -159,7 +201,7 @@ impl From<&IssueListItem> for ratatui::widgets::ListItem<'_> {
 }
 
 #[derive(Debug)]
-pub struct IssuesList {
+pub struct OverviewWidget {
     issues: Issues,
 
     // This is the contents of the List in the main "Issue List" view. It
@@ -171,7 +213,7 @@ pub struct IssuesList {
     selected_issue: RefCell<Option<Entry>>,
 }
 
-impl IssuesList {
+impl OverviewWidget {
     pub fn new() -> Result<Self, Error> {
         let git_ref = "entomologist-data";
         let issues = entomologist::Issues::new_from_git(git_ref)?;
@@ -253,6 +295,35 @@ impl IssuesList {
     pub fn get_selected(&self) -> Option<Entry> {
         self.selected_issue.borrow().clone()
     }
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<AppEvent>> {
+        match key_event.code {
+            KeyCode::Enter => {
+                if let Some(issue) = self.get_selected() {
+                    Ok(Some(AppEvent::View(issue)))
+                } else {
+                    Ok(None)
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.select_next();
+                Ok(None)
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.select_previous();
+                Ok(None)
+            }
+            KeyCode::Char('q') => Ok(Some(AppEvent::Quit)),
+            KeyCode::Char('n') => Ok(Some(AppEvent::NewIssue)),
+            KeyCode::Char('c') => Ok(Some(AppEvent::AddComment)),
+            KeyCode::Char('e') => {
+                todo!("edit issue or comment");
+            }
+            _ => Ok(None),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -307,6 +378,34 @@ impl CommentsList {
 
     pub fn scroll_up(&self) {
         self.list_state.borrow_mut().next();
+    }
+}
+
+#[derive(Debug)]
+pub struct IssueDetailWidget {
+    issue: Entry,
+    comments: CommentsList,
+}
+
+impl IssueDetailWidget {
+    pub fn new(issue: Entry) -> Result<Self, Error> {
+        let comments = CommentsList::new(issue.clone())?;
+        Ok(Self { issue, comments })
+    }
+    pub fn scroll_up(&self) {
+        self.comments.scroll_up();
+    }
+    pub fn scroll_down(&self) {
+        self.comments.scroll_down();
+    }
+    pub fn get_issue(&self) -> Entry {
+        self.issue.clone()
+    }
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<AppEvent>> {
+        Ok(None)
     }
 }
 

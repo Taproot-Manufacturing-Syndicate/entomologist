@@ -10,7 +10,7 @@ use crate::app::{App, PopupState, ViewManager, ViewState};
 impl Widget for &ViewState {
     fn render(self, area: Rect, buf: &mut Buffer) {
         match &self {
-            ViewState::Overview { issue_list } => {
+            ViewState::Overview(widget) => {
                 let layout = Layout::default()
                     .direction(Direction::Horizontal)
                     .constraints(vec![
@@ -20,16 +20,19 @@ impl Widget for &ViewState {
                     .split(area);
 
                 // BLOCK 0 - ISSUE LIST
-                issue_list.render(layout[0], buf);
+                widget.render(layout[0], buf);
             }
-            ViewState::Issue { issue, comments } => {
+            ViewState::IssueDetail(widget) => {
                 let layout = Layout::default()
                     .direction(Direction::Horizontal)
-                    .constraints(vec![Constraint::Percentage(50), Constraint::Percentage(50)])
+                    .constraints(vec![
+                        Constraint::Percentage(100),
+                        // Constraint::Percentage(50),
+                    ])
                     .split(area);
 
-                issue.render(layout[0], buf);
-                comments.render_ref(layout[1], buf);
+                // BLOCK 0 - ISSUE LIST
+                widget.render(layout[0], buf);
             }
         }
     }

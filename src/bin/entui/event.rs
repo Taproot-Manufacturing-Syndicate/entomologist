@@ -7,6 +7,8 @@ use crossterm::event::Event as CrosstermEvent;
 use std::time::Duration;
 use tokio::sync::{mpsc};
 
+use crate::components::entomologist::Entry;
+
 /// The frequency at which tick events are emitted.
 const TICK_FPS: f64 = 30.0;
 
@@ -39,8 +41,11 @@ pub enum AppEvent {
     Sync,
     NewIssue,
     AddComment,
+    // UpdateIssueState(Entry),
     Tag(String),
     Assign(String),
+    // TODO: move to UIEvent
+    View(Entry),
 }
 
 #[derive(Debug)]

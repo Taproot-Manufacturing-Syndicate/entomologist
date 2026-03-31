@@ -15,7 +15,8 @@ use entomologist::issue::{Issue, State};
 use tui_widget_list::{ListBuilder, ListView};
 
 use crate::components::entomologist::{
-    CommentEntry, CommentsList, Entry, IssuesList, StateSelectorWidget, TextEntryPopup,
+    CommentEntry, CommentsList, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget,
+    TextEntryPopup,
 };
 
 use ratatui_textarea::TextArea;
@@ -92,7 +93,7 @@ impl Widget for &TextEntryPopup<'_> {
     }
 }
 
-impl Widget for &IssuesList {
+impl Widget for &OverviewWidget {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
@@ -145,6 +146,18 @@ impl Widget for &IssuesList {
                 pg.render(preview_area, buf);
             }
         }
+    }
+}
+
+impl Widget for &IssueDetailWidget {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let layout = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints(vec![Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(area);
+
+        self.issue.render(layout[0], buf);
+        self.comments.render_ref(layout[1], buf);
     }
 }
 
