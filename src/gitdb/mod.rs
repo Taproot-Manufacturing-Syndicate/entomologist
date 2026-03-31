@@ -8,6 +8,18 @@ pub mod worktree;
 
 use std::io::Write;
 
+// A "Directory" is a map from String (filename) to "DirEntry" (defined
+// below).
+pub type Directory = std::collections::HashMap<String, DirEntry>;
+
+// A "DirEntry" is either a "File" (which contains a Vec<u8>) or a
+// "Directory" (see above).
+#[derive(Debug, PartialEq)]
+pub enum DirEntry {
+    File(Vec<u8>),
+    Directory(Directory),
+}
+
 /// GitDb checks out a git ref in detached head mode, so any changes
 /// made to the worktree can **not** be committed back to the ref. This
 /// makes the GitDb effectively immutable, in the sense that there's no
@@ -57,6 +69,14 @@ impl GitDb {
     pub fn path(&self) -> &std::path::Path {
         self.worktree.path()
     }
+
+    pub fn read_contents(&self) -> Result<Directory, Error> {
+        let mut dir = read_dir(self.path())?;
+        // Remove this boilerplate entry that we don't care about,
+        // but that we have to create to placate git.
+        dir.remove("README.md");
+        Ok(dir)
+    }
 }
 
 impl GitDbMut {
@@ -73,6 +93,26 @@ impl GitDbMut {
     pub fn path(&self) -> &std::path::Path {
         self.worktree.path()
     }
+}
+
+fn read_dir(path: &std::path::Path) -> Result<Directory, Error> {
+    let mut contents = Directory::new();
+    for direntry in path.read_dir()? {
+        let direntry = direntry?;
+        let k = direntry.file_name().to_string_lossy().into();
+        // Don't recurse down into the .git directory, that's not
+        // something the user ever stored in the GitDb.
+        if k == ".git" {
+            continue;
+        }
+        let v = if direntry.metadata()?.is_dir() {
+            DirEntry::Directory(read_dir(&direntry.path())?)
+        } else {
+            DirEntry::File(std::fs::read(direntry.path())?)
+        };
+        contents.insert(k, v);
+    }
+    Ok(contents)
 }
 
 fn create_orphan_branch(branch: &str) -> Result<(), Error> {
