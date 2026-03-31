@@ -64,12 +64,14 @@ impl Entry {
 #[derive(Debug)]
 pub struct TextEntryPopup<'a> {
     pub title: String,
+    pub placeholder_text: String,
     pub textarea: RefCell<TextArea<'a>>,
 }
 impl TextEntryPopup<'_> {
-    pub fn new(title: &str) -> Self {
+    pub fn new(title: &str, placeholder_text: &str) -> Self {
         Self {
             title: String::from(title),
+            placeholder_text: String::from(placeholder_text),
             textarea: RefCell::new(TextArea::default()),
         }
     }
@@ -78,7 +80,7 @@ impl TextEntryPopup<'_> {
         self.textarea.borrow_mut().input(key_event);
     }
 
-    pub fn get_tag_string(&self) -> String {
+    pub fn get_input_string(&self) -> String {
         self.textarea.borrow().lines()[0].clone()
     }
 
@@ -357,6 +359,15 @@ impl EntManager {
         } else {
             issue.add_tag(tag)?;
         }
+        Ok(())
+    }
+
+    pub fn assign(&self, issue_id: &IssueHandle, assignee: &str) -> Result<(), Error> {
+        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let Some(issue) = issues.get_issue_mut(issue_id) else {
+            return Err(Error::InvalidIssue);
+        };
+        issue.set_assignee(assignee)?;
         Ok(())
     }
 }

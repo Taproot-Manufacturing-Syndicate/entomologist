@@ -63,6 +63,7 @@ impl ViewState {
 pub enum PopupState<'a> {
     StateSelection{inner_widget: StateSelectorWidget},
     TagEntry{inner_widget: TextEntryPopup<'a>},
+    AssigneeEntry{inner_widget: TextEntryPopup<'a>},
 }
 
 impl PopupState<'_> {
@@ -87,8 +88,20 @@ impl PopupState<'_> {
             PopupState::TagEntry{inner_widget} => {
                 match key_event.code {
                     KeyCode::Enter => {
-                        let text = inner_widget.get_tag_string();
+                        let text = inner_widget.get_input_string();
                         Ok(Some(AppEvent::Tag(text)))
+                    },
+                    _ => {
+                        inner_widget.input(key_event);
+                        Ok(None)
+                    }
+                }
+            }
+            PopupState::AssigneeEntry{inner_widget} => {
+                match key_event.code {
+                    KeyCode::Enter => {
+                        let text = inner_widget.get_input_string();
+                        Ok(Some(AppEvent::Assign(text)))
                     },
                     _ => {
                         inner_widget.input(key_event);
@@ -195,7 +208,11 @@ impl ViewManager<'_> {
     }
 
     pub fn show_tag_popup(&mut self) {
-        self.popup_state = Some(PopupState::TagEntry{inner_widget: TextEntryPopup::new("ADD/REMOVE TAGS")});
+        self.popup_state = Some(PopupState::TagEntry{inner_widget: TextEntryPopup::new("ADD/REMOVE TAGS", "enter tag to add or -tag to remove")});
+    }
+
+    pub fn show_assignee_popup(&mut self) {
+        self.popup_state = Some(PopupState::AssigneeEntry{inner_widget: TextEntryPopup::new("SET/REMOVE ASSIGNEE", "enter assignee, or leave blank to un-assign")});
     }
 
     pub fn get_selected_issue(&self) -> Option<Entry> {
@@ -256,7 +273,8 @@ impl ViewManager<'_> {
                     Ok(None)
                 }
                 KeyCode::Char('a') => {
-                    todo!("add assignee to issue");
+                    self.show_assignee_popup();
+                    Ok(None)
                 }
                 // Other handlers you could add here.
                 _ => {
@@ -340,6 +358,11 @@ impl App<'_> {
                     AppEvent::Tag(tag_string) => {
                         if let Some(issue) = self.view_manager.get_selected_issue() {
                             self.ent_manager.add_tag(&issue.id, &tag_string)?;
+                        }
+                    }
+                    AppEvent::Assign(assign_string) => {
+                        if let Some(issue) = self.view_manager.get_selected_issue() {
+                            self.ent_manager.assign(&issue.id, &assign_string)?;
                         }
                     }
                 },

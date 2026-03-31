@@ -40,6 +40,7 @@ pub enum AppEvent {
     NewIssue,
     AddComment,
     Tag(String),
+    Assign(String),
 }
 
 #[derive(Debug)]
