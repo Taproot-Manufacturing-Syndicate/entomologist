@@ -154,6 +154,7 @@ impl StateSelectorWidget {
                 self.scroll_down();
                 Ok(None)
             }
+            KeyCode::Enter => Ok(Some(AppEvent::SetState(self.get_selected()))),
             _ => Ok(None),
         }
     }
@@ -465,6 +466,15 @@ impl EntManager {
         } else {
             issue.add_tag(tag)?;
         }
+        Ok(())
+    }
+
+    pub fn set_state(&self, issue_id: &IssueHandle, new_state: State) -> Result<(), Error> {
+        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let Some(issue) = issues.get_issue_mut(issue_id) else {
+            return Err(Error::InvalidIssue);
+        };
+        issue.set_state(new_state)?;
         Ok(())
     }
 

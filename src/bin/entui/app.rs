@@ -337,6 +337,11 @@ impl App<'_> {
                             self.ent_manager.assign(&issue.id, &assign_string)?;
                         }
                     }
+                    AppEvent::SetState(new_state) => {
+                        if let Some(issue) = self.view_manager.get_selected_issue() {
+                            self.ent_manager.set_state(&issue.id, new_state)?;
+                        }
+                    }
                     AppEvent::View(entry) => {
                         self.view_manager.view_issue(entry);
                     }

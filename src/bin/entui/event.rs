@@ -43,7 +43,7 @@ pub enum AppEvent {
     Sync,
     NewIssue,
     AddComment(IssueHandle),
-    // UpdateIssueState(Entry),
+    SetState(entomologist::issue::State),
     Tag(String),
     Assign(String),
     // TODO: move to UIEvent
