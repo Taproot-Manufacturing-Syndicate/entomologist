@@ -1,6 +1,3 @@
-#[cfg(feature = "log")]
-use log::debug;
-
 /// `IssuesMut` is a deserialization of the GitDb, using a long-lived
 /// ephemeral worktree. The worktree is made from the named branch,
 /// and is not dropped until the IssuesMut object is dropped.

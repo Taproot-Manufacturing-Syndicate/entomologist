@@ -2,9 +2,6 @@ use core::fmt;
 use std::io::{IsTerminal, Write};
 use std::str::FromStr;
 
-#[cfg(feature = "log")]
-use log::debug;
-
 use strum_macros::{EnumIter, IntoStaticStr};
 
 #[derive(
@@ -168,8 +165,7 @@ impl Issue {
             } else if file_name == "comments" && direntry.metadata()?.is_dir() {
                 Self::read_comments(&mut comments, &direntry.path())?;
             } else {
-                #[cfg(feature = "log")]
-                debug!("ignoring unknown file in issue directory: {:?}", file_name);
+                log::debug!("ignoring unknown file in issue directory: {:?}", file_name);
             }
         }
 
