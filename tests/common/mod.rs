@@ -1,6 +1,7 @@
-/// Create a tempdir with automatic cleanup-on-drop, initialize a git
-/// repo in it, and create a valid `master` branch.
-pub fn make_test_repo() -> tempfile::TempDir {
+/// Create a tempdir with automatic cleanup-on-drop, initialize an empty
+/// git repo in it.
+#[allow(dead_code)]
+pub fn make_empty_repo() -> tempfile::TempDir {
     // Create tempdir.
     let workdir = tempfile::tempdir().unwrap();
 
@@ -16,9 +17,15 @@ pub fn make_test_repo() -> tempfile::TempDir {
         panic!();
     }
 
-    // Make an empty commit in the master branch so it's normal and valid.
+    workdir
+}
+
+/// Make a commit, to ensure that there's a valid HEAD commit.
+#[allow(dead_code)]
+pub fn make_empty_commit(workdir: &tempfile::TempDir) {
+    // Make an empty commit so HEAD and `master` are valid.
     let result = std::process::Command::new("git")
-        .args(["commit", "--allow-empty", "-m", "empty commit"])
+        .args(["commit", "--allow-empty", "-m", "I need a HEAD"])
         .current_dir(&workdir.path())
         .output()
         .unwrap();
@@ -31,7 +38,15 @@ pub fn make_test_repo() -> tempfile::TempDir {
         println!("stderr:\n{}", &String::from_utf8_lossy(&result.stderr));
         panic!();
     }
+}
 
+/// Create a tempdir with automatic cleanup-on-drop, initialize a git
+/// repo in it, and create a valid `master` branch.
+#[allow(dead_code)]
+pub fn make_test_repo() -> tempfile::TempDir {
+    // Create tempdir.
+    let workdir = make_empty_repo();
+    make_empty_commit(&workdir);
     workdir
 }
 
