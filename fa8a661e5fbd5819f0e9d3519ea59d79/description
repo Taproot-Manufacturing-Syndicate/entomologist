@@ -1,0 +1,4 @@
+Issue.dependencies is Vec<String>, should probably be HashMap<String>
+
+The Vec is not sorted, and anyway the sort order is not stable when you
+pass it down to the filesystem and back up.
