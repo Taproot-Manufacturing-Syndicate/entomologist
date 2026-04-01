@@ -1,0 +1,3 @@
+clean up gitdb::create_orphan_branch
+
+It should use gitdb::worktree, not make its own.
