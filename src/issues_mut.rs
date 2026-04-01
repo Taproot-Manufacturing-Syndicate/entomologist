@@ -1,7 +1,7 @@
 #[cfg(feature = "log")]
 use log::debug;
 
-/// `IssuesMut` is a deserialization of the GitDB, using a long-lived
+/// `IssuesMut` is a deserialization of the GitDb, using a long-lived
 /// ephemeral worktree. The worktree is made from the named branch,
 /// and is not dropped until the IssuesMut object is dropped.
 ///
@@ -19,7 +19,7 @@ pub enum Error {
     Issues(#[from] crate::issues::Error),
 
     #[error(transparent)]
-    GitDB(#[from] crate::gitdb::Error),
+    GitDb(#[from] crate::gitdb::Error),
 }
 
 /// Public API of Issues.

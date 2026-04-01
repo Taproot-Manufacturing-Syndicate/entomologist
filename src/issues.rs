@@ -29,7 +29,7 @@ pub enum Error {
     TomlDeserializeError(#[from] toml::de::Error),
 
     #[error(transparent)]
-    GitDB(#[from] crate::gitdb::Error),
+    GitDb(#[from] crate::gitdb::Error),
 }
 
 /// Public API of Issues.
