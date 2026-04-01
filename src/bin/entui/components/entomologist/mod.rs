@@ -71,13 +71,20 @@ pub struct TextEntryPopup<'a> {
     pub title: String,
     pub placeholder_text: String,
     pub textarea: RefCell<TextArea<'a>>,
+    pub make_done_event: fn(String) -> crate::event::AppEvent,
 }
+
 impl TextEntryPopup<'_> {
-    pub fn new(title: &str, placeholder_text: &str) -> Self {
+    pub fn new(
+        title: &str,
+        placeholder_text: &str,
+        make_done_event: fn(String) -> crate::event::AppEvent,
+    ) -> Self {
         Self {
             title: String::from(title),
             placeholder_text: String::from(placeholder_text),
             textarea: RefCell::new(TextArea::default()),
+            make_done_event,
         }
     }
 
@@ -92,6 +99,7 @@ impl TextEntryPopup<'_> {
     pub fn title(&self) -> &str {
         &self.title
     }
+
     pub fn handle_key_events(
         &mut self,
         key_event: KeyEvent,
@@ -99,8 +107,8 @@ impl TextEntryPopup<'_> {
         match key_event.code {
             KeyCode::Enter => {
                 let text = self.get_input_string();
-                // TODO: this needs to return something else
-                Ok(Some(AppEvent::Tag(text)))
+                let event = (self.make_done_event)(text);
+                Ok(Some(event))
             }
             _ => {
                 self.input(key_event);

@@ -205,11 +205,23 @@ impl ViewManager<'_> {
     }
 
     pub fn show_tag_popup(&mut self) {
-        self.popup_state = Some(PopupState::TagEntry{inner_widget: TextEntryPopup::new("ADD/REMOVE TAGS", "enter tag to add or -tag to remove")});
+        self.popup_state = Some(PopupState::TagEntry {
+            inner_widget: TextEntryPopup::new(
+                "ADD/REMOVE TAGS",
+                "enter tag to add or -tag to remove",
+                |s| crate::event::AppEvent::Tag(s),
+            ),
+        });
     }
 
     pub fn show_assignee_popup(&mut self) {
-        self.popup_state = Some(PopupState::AssigneeEntry{inner_widget: TextEntryPopup::new("SET/REMOVE ASSIGNEE", "enter assignee, or leave blank to un-assign")});
+        self.popup_state = Some(PopupState::AssigneeEntry {
+            inner_widget: TextEntryPopup::new(
+                "SET/REMOVE ASSIGNEE",
+                "enter assignee, or leave blank to un-assign",
+                |s| crate::event::AppEvent::Assign(s),
+            ),
+        });
     }
 
     pub fn get_selected_issue(&self) -> Option<Entry> {
