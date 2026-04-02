@@ -1,0 +1,12 @@
+entui: improve per-task information display in overview list
+
+
+currently these fields can only be seen in the issue preview:
+* tags
+* no. dependencies
+* assignee
+
+
+consider making some of these shown in the overview list
+
+
