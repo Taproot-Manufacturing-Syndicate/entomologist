@@ -256,41 +256,43 @@ impl App<'_> {
                     crossterm::event::Event::Key(key_event) => self.handle_key_events(key_event)?,
                     _ => {}
                 },
-                Event::App(app_event) => match app_event {
-                    AppEvent::Quit => self.quit(),
-                    AppEvent::Sync => {
-                        self.ent_manager.sync();
-                    }
-                    AppEvent::NewIssue => {
-                        self.stop_tui(&mut terminal)?;
-                        self.ent_manager.create_issue()?;                
-                        self.start_tui(&mut terminal)?;
-                    }
-                    AppEvent::AddComment(issue_id) => {
-                        self.stop_tui(&mut terminal)?;
-                        self.ent_manager.add_comment(&issue_id)?;                
-                        self.start_tui(&mut terminal)?;
-                    }
-                    AppEvent::Tag(tag_string) => {
-                        if let Some(issue) = self.view_manager.get_selected_issue() {
-                            self.ent_manager.add_tag(&issue.id, &tag_string)?;
-                            self.view_manager.refresh();
+                Event::App(app_event) => {
+                    match app_event {
+                        AppEvent::Quit => self.quit(),
+                        AppEvent::Sync => {
+                            self.ent_manager.sync();
+                        }
+                        AppEvent::NewIssue => {
+                            self.stop_tui(&mut terminal)?;
+                            self.ent_manager.create_issue()?;
+                            self.start_tui(&mut terminal)?;
+                        }
+                        AppEvent::AddComment(issue_id) => {
+                            self.stop_tui(&mut terminal)?;
+                            self.ent_manager.add_comment(&issue_id)?;
+                            self.start_tui(&mut terminal)?;
+                        }
+                        AppEvent::Tag(tag_string) => {
+                            if let Some(issue) = self.view_manager.get_selected_issue() {
+                                self.ent_manager.add_tag(&issue.id, &tag_string)?;
+                            }
+                        }
+                        AppEvent::Assign(assign_string) => {
+                            if let Some(issue) = self.view_manager.get_selected_issue() {
+                                self.ent_manager.assign(&issue.id, &assign_string)?;
+                            }
+                        }
+                        AppEvent::SetState(new_state) => {
+                            if let Some(issue) = self.view_manager.get_selected_issue() {
+                                self.ent_manager.set_state(&issue.id, new_state)?;
+                            }
+                        }
+                        AppEvent::View(entry) => {
+                            self.view_manager.view_issue(entry);
                         }
                     }
-                    AppEvent::Assign(assign_string) => {
-                        if let Some(issue) = self.view_manager.get_selected_issue() {
-                            self.ent_manager.assign(&issue.id, &assign_string)?;
-                        }
-                    }
-                    AppEvent::SetState(new_state) => {
-                        if let Some(issue) = self.view_manager.get_selected_issue() {
-                            self.ent_manager.set_state(&issue.id, new_state)?;
-                        }
-                    }
-                    AppEvent::View(entry) => {
-                        self.view_manager.view_issue(entry);
-                    }
-                },
+                    self.view_manager.refresh();
+                }
             }
         }
         Ok(())
