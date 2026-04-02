@@ -5,3 +5,5 @@ entui's Overview list view takes too much CPU
     PID         USER       PRI  NI  VIRT   RES   SHR S  CPU%▽MEM%   TIME+  Command
     1882317     seb         20   0 1662M 10892  6596 R  67.2  0.0  0:06.74 entui
 ```
+
+This seems like a lot.
