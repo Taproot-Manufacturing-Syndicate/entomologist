@@ -9,3 +9,5 @@ entui's Overview list view takes too much CPU
 This seems like a lot.
 
 Reducing the tick rate helps a lot.
+
+It's weird that just ticking at a few tens of Hz takes so much CPU.
