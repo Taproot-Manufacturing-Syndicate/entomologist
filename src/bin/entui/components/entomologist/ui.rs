@@ -8,9 +8,9 @@ use ratatui::{
     },
 };
 
-use strum::{EnumIter, IntoEnumIterator};
+use strum::IntoEnumIterator;
 
-use entomologist::issue::{Issue, State};
+use entomologist::issue::State;
 
 use tui_widget_list::{ListBuilder, ListView};
 
@@ -18,18 +18,6 @@ use crate::components::entomologist::{
     CommentEntry, CommentsList, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget,
     TextEntryPopup,
 };
-
-use ratatui_textarea::TextArea;
-
-fn generate_list_item<'a>(_id: &String, issue: &Issue) -> ListItem<'a> {
-    let title = issue.title();
-    let comments = match issue.comments.len() {
-        0 => String::from("    "),
-        n => format!("🗨️ {n}"),
-    };
-
-    ListItem::new(format!("{comments}  {title}"))
-}
 
 // have to do this since neither Widget nor Issue were defined in this crate
 impl Widget for &Entry {

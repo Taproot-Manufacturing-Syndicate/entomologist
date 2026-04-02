@@ -1,8 +1,7 @@
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Style},
-    widgets::{Block, Clear, List, ListDirection, ListItem, Paragraph, Widget, WidgetRef},
+    widgets::{Block, Clear, Widget},
 };
 
 use crate::app::{App, PopupState, ViewManager, ViewState};

@@ -4,7 +4,7 @@ use core::cell::RefCell;
 use entomologist::{
     comment::Comment,
     issue::{Issue, IssueHandle, State},
-    Issues, IssuesMut,
+    IssuesMut,
 };
 use ratatui::widgets::ListState;
 use ratatui_textarea::TextArea;
@@ -54,13 +54,15 @@ impl Entry {
             description: issue.description.clone(),
         }
     }
+
+    // TODO: move this to the ent manager
     pub fn write_issue_to_db(&self) -> Result<(), Error> {
         let git_ref = "entomologist-data";
-        let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+        let mut issues = IssuesMut::new_from_git(git_ref)?;
 
         // TODO: for now only update state
         if let Some(issue) = issues.get_issue_mut(&self.id) {
-            issue.set_state(self.state.clone());
+            issue.set_state(self.state.clone())?;
         }
         Ok(())
     }
@@ -122,7 +124,8 @@ impl TextEntryPopup<'_> {
 pub struct StateSelectorWidget {
     list_state: RefCell<ListState>,
     selected_state: RefCell<State>,
-    issue: Entry,
+    // TODO: this will get used once we move to better push-type messaging
+    _issue: Entry,
 }
 
 impl StateSelectorWidget {
@@ -134,7 +137,7 @@ impl StateSelectorWidget {
         Self {
             list_state: RefCell::new(list_state),
             selected_state: RefCell::new(State::New),
-            issue,
+            _issue: issue,
         }
     }
 
@@ -212,7 +215,7 @@ impl From<&IssueListItem> for ratatui::widgets::ListItem<'_> {
 
 #[derive(Debug)]
 pub struct OverviewWidget {
-    issues: Issues,
+    // issues: Issues,
 
     // This is the contents of the List in the main "Issue List" view. It
     // contains Heading (showing State) and Issue (showing an Issue).
@@ -262,7 +265,7 @@ impl OverviewWidget {
         }
 
         Ok(Self {
-            issues,
+            // issues,
             list_items,
             list_state: RefCell::new(ListState::default()),
             selected_issue: RefCell::new(None),
@@ -478,19 +481,19 @@ impl EntManager {
     }
 
     pub fn sync(&self) -> Result<(), Error> {
-        let issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let issues = IssuesMut::new_from_git(&self.git_ref)?;
         entomologist::git::sync(&issues.path(), &self.remote, &self.git_ref)?;
         Ok(())
     }
 
     pub fn create_issue(&self) -> Result<(), Error> {
-        let issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let issues = IssuesMut::new_from_git(&self.git_ref)?;
         entomologist::issue::Issue::new(&issues.path(), &None)?;
         Ok(())
     }
 
     pub fn add_comment(&self, issue_id: &IssueHandle) -> Result<(), Error> {
-        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
         if let Some(issue) = issues.get_issue_mut(&issue_id) {
             issue.add_comment(&None)?;
             Ok(())
@@ -503,7 +506,7 @@ impl EntManager {
         if tag.is_empty() {
             return Err(Error::InvalidTag);
         }
-        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);
         };
@@ -516,7 +519,7 @@ impl EntManager {
     }
 
     pub fn set_state(&self, issue_id: &IssueHandle, new_state: State) -> Result<(), Error> {
-        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);
         };
@@ -525,7 +528,7 @@ impl EntManager {
     }
 
     pub fn assign(&self, issue_id: &IssueHandle, assignee: &str) -> Result<(), Error> {
-        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);
         };

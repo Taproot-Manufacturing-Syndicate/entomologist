@@ -1,12 +1,12 @@
-use crate::components::entomologist::{EntManager, CommentsList, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget, TextEntryPopup};
-use crate::event::{AppEvent, Event, EventHandler, EventManager};
+use crate::components::entomologist::{EntManager, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget, TextEntryPopup};
+use crate::event::{AppEvent, Event, EventManager};
 use ratatui::DefaultTerminal;
 
 use ratatui::crossterm::event::KeyEvent;
 use crossterm::{cursor, terminal::{enable_raw_mode, disable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen}, event::{KeyCode, KeyModifiers}};
 use thiserror::Error;
 
-use std::io::{Stdout, stdout};
+use std::io::stdout;
 
 
 #[derive(Debug, Error)]
@@ -80,9 +80,6 @@ impl PopupState<'_> {
             }
             PopupState::AssigneeEntry{inner_widget} => {
                 inner_widget.handle_key_events(key_event)
-            }
-            _ => {                
-                Ok(None)
             }
         }
     }
@@ -228,7 +225,7 @@ impl App<'_> {
         self.events.start();
         Ok(())
     }
-    pub fn stop_tui(&mut self, terminal: &mut DefaultTerminal) -> color_eyre::Result<()> {
+    pub fn stop_tui(&mut self, _terminal: &mut DefaultTerminal) -> color_eyre::Result<()> {
         self.events.stop();
         crossterm::execute!(stdout(), LeaveAlternateScreen, cursor::Hide)?;
         disable_raw_mode()?;
@@ -260,7 +257,7 @@ impl App<'_> {
                     match app_event {
                         AppEvent::Quit => self.quit(),
                         AppEvent::Sync => {
-                            self.ent_manager.sync();
+                            self.ent_manager.sync()?;
                         }
                         AppEvent::NewIssue => {
                             self.stop_tui(&mut terminal)?;
@@ -309,7 +306,7 @@ impl App<'_> {
             KeyCode::Char('c' | 'C') if key_event.modifiers == KeyModifiers::CONTROL => {
                 self.events.send(AppEvent::Quit);
             }
-            key => {
+            _ => {
                 // cursed
                 if let Some(event) = self.view_manager.handle_key_events(key_event)? {
                     // TODO: this doesn't belong here
