@@ -290,6 +290,11 @@ impl App<'_> {
                         AppEvent::View(entry) => {
                             self.view_manager.view_issue(entry);
                         }
+                        AppEvent::EditDescription(issue_id) => {
+                            self.stop_tui(&mut terminal)?;
+                            self.ent_manager.edit_issue(&issue_id)?;
+                            self.start_tui(&mut terminal)?;
+                        }
                     }
                     self.view_manager.refresh();
                 }

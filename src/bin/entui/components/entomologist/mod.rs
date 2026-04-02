@@ -359,7 +359,11 @@ impl OverviewWidget {
                 }
             }
             KeyCode::Char('e') => {
-                todo!("edit issue or comment");
+                if let Some(event) = self.get_selected() {
+                    Ok(Some(AppEvent::EditDescription(event.id)))
+                } else {
+                    Ok(None)
+                }
             }
             _ => Ok(None),
         }
@@ -526,6 +530,15 @@ impl EntManager {
             return Err(Error::InvalidIssue);
         };
         issue.set_assignee(assignee)?;
+        Ok(())
+    }
+
+    pub fn edit_issue(&self, issue_id: &IssueHandle) -> Result<(), Error> {
+        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+        let Some(issue) = issues.get_issue_mut(issue_id) else {
+            return Err(Error::InvalidIssue);
+        };
+        issue.edit_description()?;
         Ok(())
     }
 }
