@@ -257,7 +257,9 @@ impl App<'_> {
                     match app_event {
                         AppEvent::Quit => self.quit(),
                         AppEvent::Sync => {
+                            self.stop_tui(&mut terminal)?;
                             self.ent_manager.sync()?;
+                            self.start_tui(&mut terminal)?;
                         }
                         AppEvent::NewIssue => {
                             self.stop_tui(&mut terminal)?;
