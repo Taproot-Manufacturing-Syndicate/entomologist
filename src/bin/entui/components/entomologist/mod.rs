@@ -445,7 +445,17 @@ impl IssueDetailWidget {
         &mut self,
         key_event: KeyEvent,
     ) -> color_eyre::Result<Option<AppEvent>> {
-        Ok(None)
+        match key_event.code {
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.scroll_up();
+                Ok(None)
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.scroll_down();
+                Ok(None)
+            }
+            _ => Ok(None),
+        }
     }
 }
 

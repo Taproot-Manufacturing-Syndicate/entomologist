@@ -50,27 +50,6 @@ impl ViewState {
         }
     }
 
-    pub fn scroll_up(&self) {
-        match &self {
-            ViewState::Overview(widget) => {
-                widget.select_next();
-            }
-            ViewState::IssueDetail(widget) => {
-                widget.scroll_up();
-            },
-        }
-    }
-    pub fn scroll_down(&self) {
-        match &self {
-            ViewState::Overview(widget) => {
-                widget.select_previous();
-            }
-            ViewState::IssueDetail(widget) => {
-                widget.scroll_down();
-            }
-        }
-    }
-
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
         match self {
             ViewState::Overview(widget) => {
@@ -91,22 +70,6 @@ pub enum PopupState<'a> {
 }
 
 impl PopupState<'_> {
-    fn scroll_up(&self) {
-        match &self {
-            PopupState::StateSelection{ inner_widget } => {
-                inner_widget.scroll_up();
-            }
-            _ => {}
-        }
-    }
-    fn scroll_down(&self) {
-        match &self {
-            PopupState::StateSelection{ inner_widget } => {
-                inner_widget.scroll_down();
-            }
-            _ => {}
-        }
-    }
     pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
         match self {
             PopupState::StateSelection{inner_widget} => {
@@ -154,21 +117,6 @@ impl ViewManager<'_> {
         }
     }
     
-    pub fn scroll_up(&self) {
-        if let Some(popup_state) = &self.popup_state {
-            popup_state.scroll_up();
-        } else {
-            self.view_state.scroll_up();
-        }
-    }
-
-    pub fn scroll_down(&self) {
-        if let Some(popup_state) = &self.popup_state {
-            popup_state.scroll_down();
-        } else {
-            self.view_state.scroll_down();
-        }
-    }
     // TODO: make this not need mutability
     pub fn escape(&mut self) {
         if let Some(_) = self.popup_state {            
@@ -176,48 +124,6 @@ impl ViewManager<'_> {
         }
         else {
             self.view_state = ViewState::default();
-        }
-    }
-
-    pub fn enter(&mut self) {
-        if let Some(popup_state) = &self.popup_state {
-            match popup_state {
-                PopupState::StateSelection {inner_widget} => {
-                    let state = inner_widget.get_selected();
-                    // TODO: this is super gross
-                    match &self.view_state {
-                        ViewState::Overview(widget) => {
-                            if let Some(mut issue) = widget.get_selected() {
-                                issue.state = state;
-                                // TODO: handle this error
-                                issue.write_issue_to_db();
-                            }
-                        }
-                        ViewState::IssueDetail(widget) => {
-                                // TODO: yuck - don't clone here. 
-                                let mut tmp_issue = widget.get_issue();
-                                tmp_issue.state = state;
-                                // TODO: handle this error
-                                tmp_issue.write_issue_to_db();
-                        }
-                    }
-                }
-                _ => {}
-            }
-            self.popup_state = None;
-        }
-        else {
-            match &self.view_state {    
-                ViewState::Overview(widget) => {
-                    if let Some(issue) = widget.get_selected() {
-                        if let Ok(widget) = IssueDetailWidget::new(issue) {
-                            self.view_state = ViewState::IssueDetail(widget);
-                        }
-                    }
-                }
-                ViewState::IssueDetail(_) => {
-                }
-            }
         }
     }
 
