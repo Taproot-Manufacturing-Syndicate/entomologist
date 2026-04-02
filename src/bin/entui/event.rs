@@ -12,7 +12,7 @@ use crate::components::entomologist::Entry;
 use entomologist::issue::IssueHandle;
 
 /// The frequency at which tick events are emitted.
-const TICK_FPS: f64 = 30.0;
+const TICK_FPS: f64 = 0.1;
 
 /// Representation of all possible events.
 #[derive(Clone, Debug)]
