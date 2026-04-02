@@ -79,7 +79,7 @@ impl EventManager {
 
     pub fn send(&mut self, event: AppEvent) {
         if let Some(handler) = &mut self.handler {
-            let _ = handler.send(event);
+            handler.send(event);
         }
     }
 }

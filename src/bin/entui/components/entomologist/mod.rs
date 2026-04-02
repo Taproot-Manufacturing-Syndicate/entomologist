@@ -48,7 +48,7 @@ impl Entry {
         Entry {
             title: String::from(issue.title()),
             id: id.clone(),
-            state: issue.state.clone(),
+            state: issue.state,
             assignee: issue.assignee.clone(),
             tags: issue.tags.clone(),
             description: issue.description.clone(),
@@ -62,7 +62,7 @@ impl Entry {
 
         // TODO: for now only update state
         if let Some(issue) = issues.get_issue_mut(&self.id) {
-            issue.set_state(self.state.clone())?;
+            issue.set_state(self.state)?;
         }
         Ok(())
     }
@@ -150,7 +150,7 @@ impl StateSelectorWidget {
     }
 
     pub fn get_selected(&self) -> State {
-        self.selected_state.borrow().clone()
+        *self.selected_state.borrow()
     }
     pub fn handle_key_events(
         &mut self,
@@ -303,10 +303,7 @@ impl OverviewWidget {
     // Select the next Issue item in the List, skipping over Heading items.
     pub fn select_next(&self) {
         let mut s = self.list_state.borrow_mut();
-        let old_index = match s.selected() {
-            Some(old_index) => old_index,
-            None => 0,
-        };
+        let old_index = s.selected().unwrap_or(0);
         for index in (old_index + 1)..self.list_items.len() {
             if let IssueListItem::Issue(_) = &self.list_items[index] {
                 s.select(Some(index));
@@ -482,19 +479,19 @@ impl EntManager {
 
     pub fn sync(&self) -> Result<(), Error> {
         let issues = IssuesMut::new_from_git(&self.git_ref)?;
-        entomologist::git::sync(&issues.path(), &self.remote, &self.git_ref)?;
+        entomologist::git::sync(issues.path(), &self.remote, &self.git_ref)?;
         Ok(())
     }
 
     pub fn create_issue(&self) -> Result<(), Error> {
         let issues = IssuesMut::new_from_git(&self.git_ref)?;
-        entomologist::issue::Issue::new(&issues.path(), &None)?;
+        entomologist::issue::Issue::new(issues.path(), &None)?;
         Ok(())
     }
 
     pub fn add_comment(&self, issue_id: &IssueHandle) -> Result<(), Error> {
         let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
-        if let Some(issue) = issues.get_issue_mut(&issue_id) {
+        if let Some(issue) = issues.get_issue_mut(issue_id) {
             issue.add_comment(&None)?;
             Ok(())
         } else {
