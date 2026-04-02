@@ -1,6 +1,6 @@
 use std::io::{IsTerminal, Write};
 
-#[derive(Debug, ignorable::PartialEq)]
+#[derive(Debug, ignorable::PartialEq, Clone)]
 pub struct Comment {
     pub uuid: String,
     pub author: String,
@@ -51,8 +51,7 @@ impl Comment {
             } else if file_name == "description" {
                 description = Some(std::fs::read_to_string(direntry.path())?);
             } else {
-                #[cfg(feature = "log")]
-                debug!(
+                log::debug!(
                     "ignoring unknown file in comment directory: {:?}",
                     file_name
                 );

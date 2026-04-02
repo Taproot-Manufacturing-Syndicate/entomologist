@@ -2,10 +2,21 @@ use core::fmt;
 use std::io::{IsTerminal, Write};
 use std::str::FromStr;
 
-#[cfg(feature = "log")]
-use log::debug;
+use strum_macros::{EnumIter, IntoStaticStr};
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    serde::Deserialize,
+    EnumIter,
+    IntoStaticStr,
+)]
 /// These are the states an issue can be in.
 pub enum State {
     New,
@@ -18,7 +29,7 @@ pub enum State {
 
 pub type IssueHandle = String;
 
-#[derive(Debug, ignorable::PartialEq)]
+#[derive(Clone, Debug, ignorable::PartialEq)]
 pub struct Issue {
     pub id: String,
     pub author: String,
@@ -154,8 +165,7 @@ impl Issue {
             } else if file_name == "comments" && direntry.metadata()?.is_dir() {
                 Self::read_comments(&mut comments, &direntry.path())?;
             } else {
-                #[cfg(feature = "log")]
-                debug!("ignoring unknown file in issue directory: {:?}", file_name);
+                log::debug!("ignoring unknown file in issue directory: {:?}", file_name);
             }
         }
 
@@ -425,6 +435,10 @@ impl Issue {
             }
             None => Err(IssueError::DepNotFound),
         }
+    }
+
+    pub fn get_comments(&self) -> Vec<crate::comment::Comment> {
+        self.comments.clone()
     }
 }
 

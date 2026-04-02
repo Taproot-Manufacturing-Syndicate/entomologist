@@ -1,8 +1,6 @@
 use clap::Parser;
 
 use entomologist::issue::State;
-#[cfg(feature = "log")]
-use simple_logger;
 
 #[derive(Debug, clap::Parser)]
 #[command(version, about, long_about = None)]
@@ -549,8 +547,7 @@ fn handle_command(
 }
 
 fn main() -> anyhow::Result<()> {
-    #[cfg(feature = "log")]
-    simple_logger::SimpleLogger::new().env().init().unwrap();
+    simple_logging::log_to_file("/tmp/ent.log", log::LevelFilter::Debug).unwrap();
 
     let args: Args = Args::parse();
     // println!("{:?}", args);

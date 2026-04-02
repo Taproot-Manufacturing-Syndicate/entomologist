@@ -1,6 +1,3 @@
-#[cfg(feature = "log")]
-use log::debug;
-
 // Just a placeholder for now, get rid of this if we don't need it.
 #[derive(Debug, Default, PartialEq, serde::Deserialize)]
 pub struct Config {}
@@ -77,8 +74,7 @@ impl Issues {
             } else if direntry.file_name() == "config.toml" {
                 config = Issues::parse_config(direntry.path().as_path())?;
             } else {
-                #[cfg(feature = "log")]
-                debug!(
+                log::debug!(
                     "ignoring unknown file in issues directory: {:?}",
                     direntry.file_name()
                 );
