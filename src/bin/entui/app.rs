@@ -30,6 +30,26 @@ impl Default for ViewState {
 }
 
 impl ViewState {
+    pub fn refresh(&mut self) {
+        match self {
+            ViewState::Overview(inner) => {
+                let selected_entry = inner.get_selected();
+                let list_offset = inner.get_list_offset();
+                *inner = OverviewWidget::new().unwrap();
+                if let Some(selected_entry) = selected_entry {
+                    inner.select_issue_by_id(&selected_entry.id);
+                    inner.set_list_offset(list_offset);
+                }
+            }
+            ViewState::IssueDetail(inner) => {
+                let issues = entomologist::Issues::new_from_git("entomologist-data").unwrap();
+                let issue = issues.get_issue(&inner.get_issue().id).unwrap();
+                let entry = Entry::new_from_id_issue(&issue.id.clone(), issue);
+                *inner = IssueDetailWidget::new(entry).unwrap();
+            }
+        }
+    }
+
     pub fn scroll_up(&self) {
         match &self {
             ViewState::Overview(widget) => {
@@ -122,6 +142,12 @@ impl Default for ViewManager<'_> {
 }
 
 impl ViewManager<'_> {
+    /// Called when the underlying Issues has changed and the view needs
+    /// to refresh to reflect the new underlying data.
+    pub fn refresh(&mut self) {
+        self.view_state.refresh();
+    }
+
     pub fn view_issue(&mut self, issue: Entry) {
         if let Ok(widget) = IssueDetailWidget::new(issue) {
             self.view_state = ViewState::IssueDetail(widget);
@@ -342,6 +368,7 @@ impl App<'_> {
                     AppEvent::Tag(tag_string) => {
                         if let Some(issue) = self.view_manager.get_selected_issue() {
                             self.ent_manager.add_tag(&issue.id, &tag_string)?;
+                            self.view_manager.refresh();
                         }
                     }
                     AppEvent::Assign(assign_string) => {

@@ -269,6 +269,16 @@ impl OverviewWidget {
         })
     }
 
+    pub fn get_list_offset(&self) -> usize {
+        let s = self.list_state.borrow();
+        s.offset()
+    }
+
+    pub fn set_list_offset(&self, offset: usize) {
+        let mut s = self.list_state.borrow_mut();
+        *s.offset_mut() = offset;
+    }
+
     // Select the previous Issue item in the List, skipping over Heading items.
     pub fn select_previous(&self) {
         let mut s = self.list_state.borrow_mut();
@@ -300,6 +310,20 @@ impl OverviewWidget {
                 return;
             }
         }
+    }
+
+    // Select the Issue in the List with the matching Id, or None if there's no match.
+    pub fn select_issue_by_id(&self, id: &str) {
+        let mut s = self.list_state.borrow_mut();
+        for (index, list_item) in self.list_items.iter().enumerate() {
+            if let IssueListItem::Issue(issue) = list_item
+                && issue.id == id
+            {
+                s.select(Some(index));
+                return;
+            }
+        }
+        s.select(None);
     }
 
     pub fn get_selected(&self) -> Option<Entry> {
