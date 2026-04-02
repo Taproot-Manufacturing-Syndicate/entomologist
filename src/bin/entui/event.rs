@@ -5,7 +5,7 @@ use futures::{FutureExt, StreamExt};
 // use ratatui::crossterm;
 use crossterm::event::Event as CrosstermEvent;
 use std::time::Duration;
-use tokio::sync::{mpsc};
+use tokio::sync::mpsc;
 
 use crate::components::entomologist::Entry;
 
@@ -53,14 +53,12 @@ pub enum AppEvent {
 
 #[derive(Debug)]
 pub struct EventManager {
-    handler: Option<EventHandler>
+    handler: Option<EventHandler>,
 }
 
 impl EventManager {
     pub fn new() -> Self {
-        Self {
-            handler: None,
-        }
+        Self { handler: None }
     }
 
     pub fn start(&mut self) {

@@ -103,10 +103,7 @@ enum Commands {
     },
 }
 
-fn handle_command(
-    args: &Args,
-    git_ref: &str,
-) -> anyhow::Result<()> {
+fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
     match &args.command {
         Commands::List { filter } => {
             let issues = entomologist::Issues::new_from_git(git_ref)?;
@@ -157,10 +154,7 @@ fn handle_command(
                 }
 
                 // This issue passed all the filters, include it in list.
-                uuids_by_state
-                    .entry(issue.state)
-                    .or_default()
-                    .push(uuid);
+                uuids_by_state.entry(issue.state).or_default().push(uuid);
             }
 
             use entomologist::issue::State;

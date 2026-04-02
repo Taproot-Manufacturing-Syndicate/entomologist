@@ -1,9 +1,9 @@
 use crate::app::App;
 
 pub mod app;
+pub mod components;
 pub mod event;
 pub mod ui;
-pub mod components;
 
 #[tokio::main]
 async fn main() -> color_eyre::Result<()> {

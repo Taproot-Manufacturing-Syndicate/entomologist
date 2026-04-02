@@ -54,7 +54,9 @@ pub enum Error {
     #[error(transparent)]
     Worktree(#[from] worktree::Error),
 
-    #[error("Git repo has no HEAD, make a commit and try again (e.g. 'git commit --allow-empty -m \"I need a HEAD\"')")]
+    #[error(
+        "Git repo has no HEAD, make a commit and try again (e.g. 'git commit --allow-empty -m \"I need a HEAD\"')"
+    )]
     NoHead,
 }
 

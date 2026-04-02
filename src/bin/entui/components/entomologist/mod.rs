@@ -2,9 +2,9 @@ pub mod ui;
 
 use core::cell::RefCell;
 use entomologist::{
+    IssuesMut,
     comment::Comment,
     issue::{Issue, IssueHandle, State},
-    IssuesMut,
 };
 use ratatui::widgets::ListState;
 use ratatui_textarea::TextArea;

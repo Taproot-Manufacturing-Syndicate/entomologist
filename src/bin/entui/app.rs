@@ -1,13 +1,18 @@
-use crate::components::entomologist::{EntManager, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget, TextEntryPopup};
+use crate::components::entomologist::{
+    EntManager, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget, TextEntryPopup,
+};
 use crate::event::{AppEvent, Event, EventManager};
 use ratatui::DefaultTerminal;
 
+use crossterm::{
+    cursor,
+    event::{KeyCode, KeyModifiers},
+    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+};
 use ratatui::crossterm::event::KeyEvent;
-use crossterm::{cursor, terminal::{enable_raw_mode, disable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen}, event::{KeyCode, KeyModifiers}};
 use thiserror::Error;
 
 use std::io::stdout;
-
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -50,37 +55,35 @@ impl ViewState {
         }
     }
 
-    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<AppEvent>> {
         match self {
-            ViewState::Overview(widget) => {
-                widget.handle_key_events(key_event)
-            }
-            ViewState::IssueDetail(widget) => {
-                widget.handle_key_events(key_event)
-            }
+            ViewState::Overview(widget) => widget.handle_key_events(key_event),
+            ViewState::IssueDetail(widget) => widget.handle_key_events(key_event),
         }
     }
 }
 
 #[derive(Debug)]
 pub enum PopupState<'a> {
-    StateSelection{inner_widget: StateSelectorWidget},
-    TagEntry{inner_widget: TextEntryPopup<'a>},
-    AssigneeEntry{inner_widget: TextEntryPopup<'a>},
+    StateSelection { inner_widget: StateSelectorWidget },
+    TagEntry { inner_widget: TextEntryPopup<'a> },
+    AssigneeEntry { inner_widget: TextEntryPopup<'a> },
 }
 
 impl PopupState<'_> {
-    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<AppEvent>> {
         match self {
-            PopupState::StateSelection{inner_widget} => {
+            PopupState::StateSelection { inner_widget } => {
                 inner_widget.handle_key_events(key_event)
             }
-            PopupState::TagEntry{inner_widget} => {
-                inner_widget.handle_key_events(key_event)
-            }
-            PopupState::AssigneeEntry{inner_widget} => {
-                inner_widget.handle_key_events(key_event)
-            }
+            PopupState::TagEntry { inner_widget } => inner_widget.handle_key_events(key_event),
+            PopupState::AssigneeEntry { inner_widget } => inner_widget.handle_key_events(key_event),
         }
     }
 }
@@ -113,13 +116,12 @@ impl ViewManager<'_> {
             self.view_state = ViewState::IssueDetail(widget);
         }
     }
-    
+
     // TODO: make this not need mutability
     pub fn escape(&mut self) {
-        if let Some(_) = self.popup_state {            
+        if let Some(_) = self.popup_state {
             self.popup_state = None;
-        }
-        else {
+        } else {
             self.view_state = ViewState::default();
         }
     }
@@ -128,7 +130,11 @@ impl ViewManager<'_> {
         if let Some(issue) = self.get_selected_issue() {
             match &self.popup_state {
                 Some(_) => self.popup_state = None,
-                None => self.popup_state = Some(PopupState::StateSelection{inner_widget: StateSelectorWidget::new(issue)}),
+                None => {
+                    self.popup_state = Some(PopupState::StateSelection {
+                        inner_widget: StateSelectorWidget::new(issue),
+                    })
+                }
             }
         }
     }
@@ -155,24 +161,22 @@ impl ViewManager<'_> {
 
     pub fn get_selected_issue(&self) -> Option<Entry> {
         match &self.view_state {
-                ViewState::Overview(widget) => {
-                    widget.get_selected()
-                }
-                ViewState::IssueDetail(widget) => {
-                    Some(widget.get_issue())
-                }
-            
+            ViewState::Overview(widget) => widget.get_selected(),
+            ViewState::IssueDetail(widget) => Some(widget.get_issue()),
         }
     }
 
-    pub fn handle_key_events(&mut self, key_event: KeyEvent) -> color_eyre::Result<Option<AppEvent>> {
-        // first, handle view-manager key events:        
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<AppEvent>> {
+        // first, handle view-manager key events:
         match key_event.code {
             KeyCode::Esc => {
                 self.escape();
                 Ok(None)
             }
-            // pass everything else off to the other sub-systems 
+            // pass everything else off to the other sub-systems
             key => {
                 if let Some(popup_state) = &mut self.popup_state {
                     popup_state.handle_key_events(key_event)
@@ -196,7 +200,7 @@ impl ViewManager<'_> {
                             self.show_assignee_popup();
                             Ok(None)
                         }
-                        _ => self.view_state.handle_key_events(key_event)
+                        _ => self.view_state.handle_key_events(key_event),
                     }
                 }
             }
