@@ -7,3 +7,5 @@ entui's Overview list view takes too much CPU
 ```
 
 This seems like a lot.
+
+Reducing the tick rate helps a lot.
