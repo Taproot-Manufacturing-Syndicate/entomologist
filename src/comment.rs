@@ -17,18 +17,25 @@ pub struct Comment {
 pub enum CommentError {
     #[error(transparent)]
     StdIoError(#[from] std::io::Error),
+
     #[error(transparent)]
     EnvVarError(#[from] std::env::VarError),
+
     #[error(transparent)]
     ChronoParseError(#[from] chrono::format::ParseError),
+
     #[error("Failed to parse comment")]
     CommentParseError,
-    #[error("Failed to run git")]
+
+    #[error(transparent)]
     GitError(#[from] crate::git::GitError),
+
     #[error("Failed to run editor")]
     EditorError,
+
     #[error("supplied description is empty")]
     EmptyDescription,
+
     #[error("stdin/stdout is not a terminal")]
     StdioIsNotTerminal,
 }

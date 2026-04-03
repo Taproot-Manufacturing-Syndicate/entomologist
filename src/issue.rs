@@ -52,36 +52,52 @@ pub struct Issue {
 pub enum IssueError {
     #[error(transparent)]
     StdIoError(#[from] std::io::Error),
+
     #[error(transparent)]
     EnvVarError(#[from] std::env::VarError),
+
     #[error(transparent)]
     CommentError(#[from] crate::comment::CommentError),
+
     #[error(transparent)]
     ChronoParseError(#[from] chrono::format::ParseError),
+
     #[error("Failed to parse issue")]
     IssueParseError,
+
     #[error("invalid escape character {escape:?} in tag file {filename:?}")]
     TagInvalidEscape { escape: String, filename: String },
+
     #[error("invalid trailing escape character ',' in tag file {filename:?}")]
     TagTrailingEscape { filename: String },
+
     #[error("Failed to parse state")]
     StateParseError,
-    #[error("Failed to run git")]
+
+    #[error(transparent)]
     GitError(#[from] crate::git::GitError),
+
     #[error("Failed to run editor")]
     EditorError,
+
     #[error("supplied description is empty")]
     EmptyDescription,
+
     #[error("tag {0} not found")]
     TagNotFound(String),
+
     #[error("stdin/stdout is not a terminal")]
     StdioIsNotTerminal,
+
     #[error("Failed to parse issue ID")]
     IdError,
+
     #[error("Dependency not found")]
     DepNotFound,
+
     #[error("Dependency already exists")]
     DepExists,
+
     #[error("Self-dependency not allowed")]
     DepSelf,
 }
