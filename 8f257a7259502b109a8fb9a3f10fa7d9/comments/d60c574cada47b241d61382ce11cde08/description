@@ -1,0 +1,6 @@
+The "just work in the main worktree" idea won't work very well, because
+the code very much expects to create and destroy worktrees, including
+with the `entomologist-data` branch checked out.
+
+For now i made it return an error with a useful message (commit
+ed278b4b5defbc50620977b1a0e45a4b7c3f2542).
