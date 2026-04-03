@@ -238,6 +238,7 @@ impl OverviewWidget {
             .map(|(_id, issue)| issue.clone())
             .filter(|issue| {
                 issue.state == State::InProgress
+                    || issue.state == State::Blocked
                     || issue.state == State::Backlog
                     || issue.state == State::New
             })
