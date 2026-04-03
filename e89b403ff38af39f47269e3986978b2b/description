@@ -1,0 +1,15 @@
+entui's Overview list view takes too much CPU
+
+67% CPU just sitting idle in the Overview:
+```
+    PID         USER       PRI  NI  VIRT   RES   SHR S  CPU%▽MEM%   TIME+  Command
+    1882317     seb         20   0 1662M 10892  6596 R  67.2  0.0  0:06.74 entui
+```
+
+This seems like a lot.
+
+Reducing the tick rate helps a lot.
+
+It's weird that just ticking at a few tens of Hz takes so much CPU.
+
+It does call terminal.draw() after every event, including Tick...
