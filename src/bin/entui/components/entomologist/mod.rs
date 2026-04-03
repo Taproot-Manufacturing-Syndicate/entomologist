@@ -458,6 +458,9 @@ impl IssueDetailWidget {
                 self.scroll_down();
                 Ok(None)
             }
+            KeyCode::Char('c') => {
+                Ok(Some(AppEvent::AddComment(self.issue.id.clone())))
+            }
             _ => Ok(None),
         }
     }
