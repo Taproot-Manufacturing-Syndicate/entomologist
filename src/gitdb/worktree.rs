@@ -7,9 +7,9 @@ pub enum Error {
 }
 
 #[derive(Debug)]
-/// `Worktree` is a struct that manages a temporary directory containing
-/// a checkout of a specific branch.  The worktree is removed and pruned
-/// when the `Worktree` struct is dropped.
+/// `Worktree` manages a temporary directory containing a checkout of
+/// a specific branch.  The worktree is removed and pruned when the
+/// `Worktree` struct is dropped.
 pub struct Worktree {
     path: tempfile::TempDir,
 }
@@ -38,6 +38,13 @@ impl Drop for Worktree {
 }
 
 impl Worktree {
+    /// Create a new worktree in a temporary directory, check out the
+    /// named git branch in it.
+    ///
+    /// The named branch can be modified by committing in the worktree.
+    ///
+    /// The worktree will be pruned and its temporary directory removed
+    /// when the returned Worktree object is dropped.
     pub fn new(branch: &str) -> Result<Worktree, Error> {
         let path = tempfile::tempdir()?;
         let result = std::process::Command::new("git")
@@ -52,6 +59,15 @@ impl Worktree {
         Ok(Self { path })
     }
 
+    /// Create a new worktree in a temporary directory, make a *detached
+    /// head* checkout of the named git branch in it.
+    ///
+    /// The current state of the named branch can be inspected in the
+    /// worktree, but any commits made will *not* be added to the branch,
+    /// and will be lost when the worktree is dropped.
+    ///
+    /// The worktree will be pruned and its temporary directory removed
+    /// when the returned Worktree object is dropped.
     pub fn new_detached(branch: &str) -> Result<Worktree, Error> {
         let path = tempfile::tempdir()?;
         let result = std::process::Command::new("git")
