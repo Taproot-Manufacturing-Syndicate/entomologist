@@ -121,51 +121,17 @@ fn read_dir(path: &std::path::Path) -> Result<Directory, Error> {
 }
 
 fn create_orphan_branch(branch: &str) -> Result<(), Error> {
-    {
-        let tmp_worktree = tempfile::tempdir().unwrap();
-        create_orphan_branch_at_path(branch, tmp_worktree.path())?;
-    }
-    // The temp dir is now removed / cleaned up.
-
-    let result = std::process::Command::new("git")
-        .args(["worktree", "prune"])
-        .output()?;
-    if !result.status.success() {
-        return Err(Error::Git {
-            stdout: String::from_utf8_lossy(&result.stdout).into(),
-            stderr: String::from_utf8_lossy(&result.stderr).into(),
-        });
-    }
-
-    Ok(())
-}
-
-fn create_orphan_branch_at_path(
-    branch: &str,
-    worktree_path: &std::path::Path,
-) -> Result<(), Error> {
     // FIXME: This code currently relies on a valid HEAD ref :-(
     if !crate::git::git_branch_exists("HEAD")? {
         return Err(Error::NoHead);
     }
 
-    let worktree_dir = worktree_path.to_string_lossy();
+    let worktree = worktree::Worktree::new_detached("HEAD")?;
 
-    // Create a worktree at the path, with a detached head.
-    let result = std::process::Command::new("git")
-        .args(["worktree", "add", &worktree_dir, "HEAD"])
-        .output()?;
-    if !result.status.success() {
-        return Err(Error::Git {
-            stdout: String::from_utf8_lossy(&result.stdout).into(),
-            stderr: String::from_utf8_lossy(&result.stderr).into(),
-        });
-    }
-
-    // Create an empty orphan branch in the worktree.
+    // Create a new empty orphan branch in the worktree.
     let result = std::process::Command::new("git")
         .args(["switch", "--orphan", branch])
-        .current_dir(worktree_path)
+        .current_dir(worktree.path())
         .output()?;
     if !result.status.success() {
         return Err(Error::Git {
@@ -174,7 +140,9 @@ fn create_orphan_branch_at_path(
         });
     }
 
-    let mut readme_filename = std::path::PathBuf::from(worktree_path);
+    // Create a README file in the new orphan branch so we can make a
+    // commit here.
+    let mut readme_filename = std::path::PathBuf::from(worktree.path());
     readme_filename.push("README.md");
     let mut readme = std::fs::File::create(readme_filename)?;
     write!(
@@ -184,7 +152,7 @@ fn create_orphan_branch_at_path(
 
     let result = std::process::Command::new("git")
         .args(["add", "README.md"])
-        .current_dir(worktree_path)
+        .current_dir(worktree.path())
         .output()?;
     if !result.status.success() {
         return Err(Error::Git {
@@ -195,7 +163,7 @@ fn create_orphan_branch_at_path(
 
     let result = std::process::Command::new("git")
         .args(["commit", "-m", "create entomologist issue branch"])
-        .current_dir(worktree_path)
+        .current_dir(worktree.path())
         .output()?;
     if !result.status.success() {
         return Err(Error::Git {
