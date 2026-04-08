@@ -119,13 +119,13 @@ pub fn git_branch_exists(branch: &str) -> Result<bool, GitError> {
     Ok(result.status.success())
 }
 
-pub fn worktree_is_dirty(dir: &str) -> Result<bool, GitError> {
+pub fn worktree_is_dirty(path: &std::path::Path) -> Result<bool, GitError> {
     // `git status --porcelain` prints a terse list of files added or
     // modified (both staged and not), and new untracked files.  So if
     // says *anything at all* it means the worktree is dirty.
     let result = std::process::Command::new("git")
         .args(["status", "--porcelain", "--untracked-files=no"])
-        .current_dir(dir)
+        .current_dir(path)
         .output()?;
     Ok(!result.stdout.is_empty())
 }

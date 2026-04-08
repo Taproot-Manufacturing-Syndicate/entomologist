@@ -146,7 +146,7 @@ impl Comment {
         write!(creation_time_file, "{}", comment.creation_time.to_rfc3339())?;
 
         crate::git::add(&dir)?;
-        if crate::git::worktree_is_dirty(&dir.to_string_lossy())? {
+        if crate::git::worktree_is_dirty(&dir)? {
             crate::git::commit(
                 &dir,
                 &format!("add comment {} on issue {}", comment.uuid, issue.id),
@@ -173,7 +173,7 @@ impl Comment {
         self.edit_description_file()?;
         let description_filename = self.description_filename();
         crate::git::add(&description_filename)?;
-        if crate::git::worktree_is_dirty(&self.dir.to_string_lossy())? {
+        if crate::git::worktree_is_dirty(&self.dir)? {
             crate::git::commit(
                 description_filename
                     .parent()

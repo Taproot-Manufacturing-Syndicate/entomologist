@@ -658,7 +658,7 @@ impl Issue {
 
     fn commit(&self, commit_message: &str) -> Result<(), IssueError> {
         crate::git::add(&self.dir)?;
-        if !crate::git::worktree_is_dirty(&self.dir.to_string_lossy())? {
+        if !crate::git::worktree_is_dirty(&std::path::PathBuf::from(&self.dir))? {
             return Ok(());
         }
         crate::git::commit(&self.dir, commit_message)?;
