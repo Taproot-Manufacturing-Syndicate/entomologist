@@ -1,0 +1,5 @@
+entui: allow dependency addition
+
+
+allow dependencies to be formed using the TUI - ideally you can select dependencies using the same
+UI navigation that people are already used to, rather than having to enter an issue ID. 
