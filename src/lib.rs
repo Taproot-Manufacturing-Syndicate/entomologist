@@ -4,19 +4,22 @@
 
 use std::str::FromStr;
 
+pub mod git;
 pub mod gitdb;
 
 pub mod comment;
-pub mod git;
+pub use comment::Comment;
+
 pub mod issue;
+pub use issue::Issue;
+pub use issue::IssueError;
+pub use issue::State;
+
 pub mod issues;
+pub use issues::Issues;
+
 pub mod issues_mut;
-
-use crate::issue::State;
-
-pub use crate::issue::Issue;
-pub use crate::issues::Issues;
-pub use crate::issues_mut::IssuesMut;
+pub use issues_mut::IssuesMut;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ParseFilterError {
