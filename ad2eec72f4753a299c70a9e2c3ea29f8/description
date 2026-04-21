@@ -1,0 +1,3 @@
+entui should support light mode terminals
+
+Currently a bunch of the text just disappears against a light background.
