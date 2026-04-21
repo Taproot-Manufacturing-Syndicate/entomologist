@@ -154,7 +154,7 @@ impl ViewManager<'_> {
             inner_widget: TextEntryPopup::new(
                 "SET/REMOVE ASSIGNEE",
                 "enter assignee, or leave blank to un-assign",
-                |s| crate::event::AppEvent::Assign(s),
+                |s| crate::event::AppEvent::Assign(if s.is_empty() { None } else { Some(s) }),
             ),
         });
     }
@@ -280,9 +280,9 @@ impl App<'_> {
                                 self.ent_manager.add_tag(&issue.id, &tag_string)?;
                             }
                         }
-                        AppEvent::Assign(assign_string) => {
+                        AppEvent::Assign(assignee) => {
                             if let Some(issue) = self.view_manager.get_selected_issue() {
-                                self.ent_manager.assign(&issue.id, &assign_string)?;
+                                self.ent_manager.assign(&issue.id, assignee.as_deref())?;
                             }
                         }
                         AppEvent::SetState(new_state) => {

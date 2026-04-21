@@ -45,7 +45,7 @@ pub enum AppEvent {
     AddComment(IssueHandle),
     SetState(entomologist::issue::State),
     Tag(String),
-    Assign(String),
+    Assign(Option<String>),
     EditDescription(IssueHandle),
     // TODO: move to UIEvent
     View(Entry),

@@ -364,20 +364,34 @@ impl Issue {
     }
 
     /// Set the Assignee of an Issue. Commits.
-    pub fn set_assignee(&mut self, new_assignee: &str) -> Result<(), IssueError> {
+    ///
+    /// Pass `Some(assignee)` to set an assignee, or `None` to un-assign.
+    pub fn set_assignee(&mut self, new_assignee: Option<&str>) -> Result<(), IssueError> {
         let old_assignee = match &self.assignee {
             Some(assignee) => assignee.clone(),
             None => String::from("None"),
         };
-        self.assignee = Some(String::from(new_assignee));
         let mut assignee_filename = std::path::PathBuf::from(&self.dir);
         assignee_filename.push("assignee");
-        let mut assignee_file = std::fs::File::create(&assignee_filename)?;
-        write!(assignee_file, "{new_assignee}")?;
-        self.commit(&format!(
-            "change assignee of issue {}, {} -> {}",
-            self.id, old_assignee, new_assignee,
-        ))?;
+        match new_assignee {
+            Some(assignee) => {
+                self.assignee = Some(String::from(assignee));
+                let mut assignee_file = std::fs::File::create(&assignee_filename)?;
+                write!(assignee_file, "{assignee}")?;
+                self.commit(&format!(
+                    "change assignee of issue {}, {} -> {}",
+                    self.id, old_assignee, assignee,
+                ))?;
+            }
+            None => {
+                self.assignee = None;
+                std::fs::remove_file(&assignee_filename)?;
+                self.commit(&format!(
+                    "un-assign issue {}",
+                    self.id,
+                ))?;
+            }
+        }
         Ok(())
     }
 

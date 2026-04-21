@@ -532,7 +532,7 @@ impl EntManager {
         Ok(())
     }
 
-    pub fn assign(&self, issue_id: &IssueHandle, assignee: &str) -> Result<(), Error> {
+    pub fn assign(&self, issue_id: &IssueHandle, assignee: Option<&str>) -> Result<(), Error> {
         let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);

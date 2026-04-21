@@ -418,9 +418,15 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
                     Some(assignee) => assignee.clone(),
                     None => String::from("None"),
                 };
-                issue.set_assignee(new_assignee)?;
-                println!("issue: {issue_id}");
-                println!("assignee: {old_assignee} -> {new_assignee}");
+                if new_assignee.is_empty() {
+                    issue.set_assignee(None)?;
+                    println!("issue: {issue_id}");
+                    println!("assignee: {old_assignee} -> None");
+                } else {
+                    issue.set_assignee(Some(new_assignee))?;
+                    println!("issue: {issue_id}");
+                    println!("assignee: {old_assignee} -> {new_assignee}");
+                }
             }
             None => {
                 let issues = entomologist::Issues::new_from_git(git_ref)?;

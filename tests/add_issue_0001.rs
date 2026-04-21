@@ -90,7 +90,7 @@ fn add_issue_0001() {
         .add_comment(&Some(String::from(comment_description)))
         .unwrap();
 
-    issue.set_assignee(assignee).unwrap();
+    issue.set_assignee(Some(assignee)).unwrap();
 
     println!("added issue: {issue:#?}");
 
