@@ -493,7 +493,11 @@ impl EntManager {
 
     pub fn create_issue(&self) -> Result<(), Error> {
         let issues = IssuesMut::new_from_git(&self.git_ref)?;
-        entomologist::issue::Issue::new(issues.path(), &None)?;
+        match entomologist::issue::Issue::new(issues.path(), &None) {
+            Ok(_issue) => (),
+            Err(entomologist::IssueError::EmptyDescription) => (), // user changed their mind, no new issue
+            Err(e) => return Err(e.into()),
+        }
         Ok(())
     }
 
