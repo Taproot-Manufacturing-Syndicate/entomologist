@@ -1,0 +1,1 @@
+entui: in Issue Detail view, changing state to Done seems to cause lockup

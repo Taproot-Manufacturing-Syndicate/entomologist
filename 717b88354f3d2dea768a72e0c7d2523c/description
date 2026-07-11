@@ -1,0 +1,4 @@
+log file permissions
+
+when using ent on a machine with multiple active users, permissions will collide as both instances
+attempt to open /tmp/ent*.log

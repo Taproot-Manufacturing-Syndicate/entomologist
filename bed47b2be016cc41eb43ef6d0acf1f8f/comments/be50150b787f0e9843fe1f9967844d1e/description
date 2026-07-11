@@ -1,0 +1,3 @@
+Vibe coded the "unassign" part of this issue with qwen3.6, some handholding
+but it basically got it right and ran the tests when appropriate and
+mostly fixed its own bugs. Amazing.

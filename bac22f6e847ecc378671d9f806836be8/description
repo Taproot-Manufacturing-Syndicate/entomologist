@@ -1,0 +1,12 @@
+entui sync messes up display
+
+* entomologist::git::sync() prints a bunch of stuff to stdout, which
+  messes up entui's display.
+
+* When entomologist::git::sync() runs `git fetch` etc, the remote might
+  need user input for authentication, which doesn't work in entui currently.
+
+I did the stop_terminal/start_terminal trick to make it less disruptive,
+but it'd be nice if sync() returned some kind of list of the changes it
+fetched and pushed, so the CLI can print them and the TUI can show them
+in a list or something.

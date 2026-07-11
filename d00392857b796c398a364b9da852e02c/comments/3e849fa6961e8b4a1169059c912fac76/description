@@ -1,0 +1,5 @@
+Some keys are handled by the ViewManager and some by its contained
+Widgets, and i don't really understand when to use one over the other.
+
+It seems preferable to have keys be as similar as possible in the
+different views.

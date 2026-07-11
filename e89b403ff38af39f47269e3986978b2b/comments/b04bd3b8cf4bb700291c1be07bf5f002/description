@@ -1,0 +1,2 @@
+Reducing TICK_FPS helps a lot, which is disturbing because the tick
+event doesn't seem to do much.

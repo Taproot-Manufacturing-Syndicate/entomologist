@@ -2,8 +2,9 @@ issues list
 
 add issues list to TUI
 
-REQ: 
-- [ ] list issues
+REQ:
+- [x] list issues
 
-STRETCH: 
+STRETCH:
 - [ ] filter issues
+    - tracked by 0a7a27fd537b868f00eede2a36f103f4
