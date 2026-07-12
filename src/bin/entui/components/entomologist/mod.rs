@@ -459,12 +459,8 @@ impl IssueDetailWidget {
                 self.scroll_down();
                 Ok(None)
             }
-            KeyCode::Char('c') => {
-                Ok(Some(AppEvent::AddComment(self.issue.id.clone())))
-            }
-            KeyCode::Char('e') => {
-                Ok(Some(AppEvent::EditDescription(self.issue.id.clone())))
-            }
+            KeyCode::Char('c') => Ok(Some(AppEvent::AddComment(self.issue.id.clone()))),
+            KeyCode::Char('e') => Ok(Some(AppEvent::EditDescription(self.issue.id.clone()))),
             KeyCode::Char('q') => Ok(Some(AppEvent::Quit)),
             _ => Ok(None),
         }
