@@ -1,0 +1,6 @@
+there seems to be an issue with checking out multiple worktrees where they end up nested
+under one another?
+
+```log
+worktree at '/home/sigil-03/git-worktrees/717b88354f3d2dea768a72e0c7d2523c/sigil-03/cf6e534b5c92d6de1acb38e09e6dff4c'
+```
