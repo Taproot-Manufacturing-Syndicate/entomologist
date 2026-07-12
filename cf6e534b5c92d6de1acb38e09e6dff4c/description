@@ -1,0 +1,8 @@
+entui: multi-repo
+
+allow multi-repo support in entui.
+
+when entui is run inside a directory that is not tracked by git,
+but has subdirectories that _are_ tracked by git, _and_ have
+`entomologist-data` branches - show a tabbed view which includes
+the issues out of each repository.
