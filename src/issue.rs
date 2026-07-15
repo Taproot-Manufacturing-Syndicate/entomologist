@@ -386,10 +386,7 @@ impl Issue {
             None => {
                 self.assignee = None;
                 std::fs::remove_file(&assignee_filename)?;
-                self.commit(&format!(
-                    "un-assign issue {}",
-                    self.id,
-                ))?;
+                self.commit(&format!("un-assign issue {}", self.id,))?;
             }
         }
         Ok(())

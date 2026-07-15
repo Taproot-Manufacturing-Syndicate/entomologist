@@ -546,8 +546,22 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn log_path() -> String {
+    let filename = "ent.log";
+    if let Some(cache) = dirs::cache_dir() {
+        let dir = cache.join("entomologist");
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join(filename)
+            .into_os_string()
+            .into_string()
+            .unwrap_or_else(|_| "/tmp/ent.log".into())
+    } else {
+        "/tmp/ent.log".to_string()
+    }
+}
+
 fn main() -> anyhow::Result<()> {
-    simple_logging::log_to_file("/tmp/ent.log", log::LevelFilter::Debug).unwrap();
+    simple_logging::log_to_file(log_path(), log::LevelFilter::Debug).unwrap();
 
     let args: Args = Args::parse();
     // println!("{:?}", args);
