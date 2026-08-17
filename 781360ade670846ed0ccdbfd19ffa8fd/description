@@ -1,4 +1,4 @@
-add a database layer to the architecture between the FS and ent?
+add GitDb, a database layer between ent and the fs
 
 This issue is to consider adding a database abstraction between the
 entomologist library and the git-backed filesystem.

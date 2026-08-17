@@ -1,0 +1,7 @@
+FEAT: press 'b' to check out issue branch
+
+
+in `entui` allow a user to press 'b' on a highlighted issue
+to check out a feature branch with the format:
+
+<username>/<issue_id>

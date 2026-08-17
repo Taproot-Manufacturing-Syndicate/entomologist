@@ -1,0 +1,15 @@
+I may be biased, but i like the `ent list` info:
+```
+781360ade670846ed0ccdbfd19ffa8fd  🗨️1 ⌛1  add GitDb, a database layer between ent and the fs (👉 seb) [db]
+```
+
+That shows:
+* the number of comments: 🗨️1
+* the number of issues this issue depends on: ⌛1
+* the issue title: "add GitDb, a database layer between ent and the fs"
+* the assignee: 👉 seb
+* the tags: [db]
+
+Does this seem like the right info to show in the Overview? If so, maybe
+there should be a function in entomologist::util that produces this info,
+and `ent list` and `entui` can both use it.

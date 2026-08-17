@@ -1,0 +1,12 @@
+sync() without local branch fails
+
+entomologist::git::sync() purports to work in all four cases of "local
+entomologist-data branch exists or doesn't" and "remote entomologist-data
+branch exists or doesn't". But it fails if the local branch doesn't exist.
+
+Furthermore, sync calls `git merge`, and therefore wants to run in a
+mutable worktree (ie one with the local branch checked out).
+
+This went un-noticed because the ent tool calls IssuesMut::new_from_git()
+before calling sync(), which creates the local branch if it doesn't
+already exist.

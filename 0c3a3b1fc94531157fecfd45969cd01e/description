@@ -1,0 +1,4 @@
+entui: add a way to edit a comment
+
+Maybe scroll around in the comments list somehow and `e` edits the
+currently selected comment instead of the parent issue? Not sure.
