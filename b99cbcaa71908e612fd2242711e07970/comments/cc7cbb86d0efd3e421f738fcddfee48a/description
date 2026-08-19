@@ -1,0 +1,10 @@
+perhaps we can use a branching naming scheme: 
+
+username/parent/branch_name
+
+
+so issue A depends on issue B depends on issue C
+
+the branch name for C becomes 
+
+username/B/C
