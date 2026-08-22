@@ -1,0 +1,9 @@
+add parent issue ID tracking to child issues
+
+it is useful to know the IDs of parent issues of an entomologist issue.
+
+
+to close this issue, an implementation needs to: 
+1. store the parent issue IDs for all parents that this issue is a dependency of. this list will
+update as the user uses `ent depend <parent_ID> <child_ID>`
+2. add a CLI command to show dependent issues `ent dependents <issue_id>`
