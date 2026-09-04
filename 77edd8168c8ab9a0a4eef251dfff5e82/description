@@ -1,0 +1,29 @@
+`ent show`: add `--comments <N>` flag to show only the most recent N comments
+
+## Proposal
+
+Add a `--comments <N>` flag to `ent show <ISSUE_ID>` that limits comment output to the N most recent comments.
+
+```
+ent show 123 --comments 5
+```
+
+## Motivation
+
+Issues with many comments produce very long output, making it hard to see recent discussion. A way to show just the tail of the comment thread (like `git log -n`) is useful for quick check-ins.
+
+## Behavior
+
+- `--comments <N>` takes a non-negative integer.
+- "Most recent" means the last N comments in list order (the same order comments are currently displayed).
+- The issue header (author, tags, times, state, dependencies, assignee) and description are **always** shown, regardless of the flag.
+- When truncation occurs (N < total comments), print a hint, e.g.:
+  `(showing last 5 of 42 comments)`
+- `N = 0` shows no comments (header and description only).
+- `N > total comments` shows all comments (no hint).
+- Omitting the flag preserves current behavior (all comments, no hint).
+
+## Implementation notes
+
+- `Commands::Show` in `src/bin/ent/main.rs` currently takes only `issue_id`; add an `Option<u32>` field for the flag.
+- The comment loop over `issue.comments` can be sliced to the last N entries; the hint is printed when `N < issue.comments.len()`.
