@@ -52,7 +52,13 @@ enum Commands {
     Edit { uuid: String },
 
     /// Show the full description of an issue.
-    Show { issue_id: String },
+    Show {
+        issue_id: String,
+
+        /// Only show the most recent N comments.
+        #[arg(long)]
+        comments: Option<u32>,
+    },
 
     /// Modify the state of an issue (New, Backlog, Blocked, InProgress, Done, WontDo).
     State {
@@ -287,7 +293,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
             ));
         }
 
-        Commands::Show { issue_id } => {
+        Commands::Show { issue_id, comments } => {
             let issues = entomologist::Issues::new_from_git(git_ref)?;
             let Some(issue) = issues.get_issue(issue_id) else {
                 return Err(anyhow::anyhow!("issue {} not found", issue_id));
@@ -333,7 +339,18 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
             }
             println!();
             println!("{}", issue.description);
-            for comment in &issue.comments {
+            let total = issue.comments.len();
+            let start = match comments {
+                Some(n) => total.saturating_sub(*n as usize),
+                None => 0,
+            };
+            if let Some(n) = comments
+                && *n > 0
+                && *n < total as u32
+            {
+                println!("\n(showing last {n} of {total} comments)");
+            }
+            for comment in &issue.comments[start..] {
                 println!();
                 println!("comment: {}", comment.uuid);
                 println!("author: {}", comment.author);
