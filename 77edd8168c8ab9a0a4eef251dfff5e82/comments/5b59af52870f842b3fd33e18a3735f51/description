@@ -1,0 +1,18 @@
+Implemented `--comments <N>` for `ent show`.
+
+**Changes** (single file, `src/bin/ent/main.rs`):
+- `Commands::Show` gains a `comments: Option<u32>` field via `#[arg(long)]`; clap handles parsing and rejects non-integers/negatives.
+- The handler slices `issue.comments` to the last N entries and prints `(showing last N of M comments)` before the comments when `0 < N < M`.
+
+**Behavior** (all verified against a scratch repo with a 5-comment issue):
+- flag omitted → all comments, no hint (unchanged behavior)
+- `--comments 2` → hint + last 2 comments
+- `--comments 0` → header/description only, no hint
+- `--comments 99` → all comments, no hint
+- `--comments -1` → rejected by clap
+
+Header and description are always shown regardless of the flag. One spec ambiguity was resolved in favor of no hint for `N=0` (per the "header and description only" wording).
+
+All integration tests pass; one lib test (`read_issues_0000`) is a pre-existing flake under parallel load, unrelated to this change.
+
+Branch: `sigil-03/77edd8168c8ab9a0a4eef251dfff5e82`
