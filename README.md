@@ -81,3 +81,16 @@ Anyone who has a clone of the repo has the complete issue database.
 Anyone who has write-access to the repo can modify the issue database.
 The issue database branch can be modified by pull request, same as any
 other branch.
+
+
+# Fearful concurrency
+
+This crate calls out to the `git` CLI for all its git operations.
+git keeps all its state in the repo's .git directory, and this state
+is not thread-safe. So this crate is not thread-safe. For example,
+the test suite can not run reliably in cargo's default multi-threaded
+mode.
+
+This repo includes a `.cargo/config.toml` file that sets the
+environment variable `RUST_TEST_THREADS = "1"`, which makes the
+tests run single-threaded. Just something to be aware of.
