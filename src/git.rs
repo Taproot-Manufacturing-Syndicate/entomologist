@@ -333,7 +333,7 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
 
         (false, true) => {
             // Local branch does not exist, remote branch does exist.
-            // Show what we are about to push to the remote.
+            // Show what we fetched from the remote.
             let result = std::process::Command::new("git")
                 .args([
                     "log",
@@ -344,7 +344,7 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
                 .current_dir(dir)
                 .output()?;
             if result.status.success() && !result.stdout.is_empty() {
-                println!("Changes to push to remote {remote}:");
+                println!("Changes fetched from remote {remote}:");
                 println!("{}", &String::from_utf8_lossy(&result.stdout));
                 println!();
             }
