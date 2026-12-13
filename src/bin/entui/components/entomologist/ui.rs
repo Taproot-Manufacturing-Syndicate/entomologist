@@ -40,7 +40,7 @@ impl Widget for &Entry {
             None => format!("{text}\nASSIGNEE: NONE"),
         };
         let text = format!("{text}\n\nDESCRIPTION:\n{}", self.description);
-        let pg = Paragraph::new(text).wrap(Wrap { trim: true }).block(block);
+        let pg = Paragraph::new(text).wrap(Wrap { trim: false }).block(block);
 
         pg.render(area, buf);
     }
@@ -157,7 +157,7 @@ impl Widget for CommentEntry {
         let title_text = format!("{} - {}", self.author, self.creation_time);
         let block = Block::bordered().title(title_text);
         let text = format!("{}", self.description);
-        let pg = Paragraph::new(text).wrap(Wrap { trim: true }).block(block);
+        let pg = Paragraph::new(text).wrap(Wrap { trim: false }).block(block);
         pg.render(area, buf);
     }
 }
@@ -177,7 +177,7 @@ impl WidgetRef for CommentsList {
             let title_text = format!("{} - {}", item.author, item.creation_time);
             let block = Block::bordered().title(title_text);
             let text = format!("{}", item.description);
-            let pg = Paragraph::new(text).wrap(Wrap { trim: true }).block(block);
+            let pg = Paragraph::new(text).wrap(Wrap { trim: false }).block(block);
 
             let main_axis_size = pg.line_count(area.width) as u16;
 
