@@ -14,6 +14,7 @@ struct Args {
     command: Commands,
 }
 
+/// The commands that the `ent` command line utility can handle.
 #[derive(clap::Subcommand, Debug)]
 enum Commands {
     /// List issues.
