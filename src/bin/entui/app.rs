@@ -307,6 +307,12 @@ impl<'a> ViewManager<'a> {
 
     /// Back out one level: close the open popup, or leave an issue's detail
     /// view for its issue list.
+    ///
+    /// Deliberately *not* the place the issue list's dependency mode ends.  This
+    /// runs after every event the event loop forwards (see
+    /// [`App::handle_key_events`]), and a dependency toggle is an event, so a mode
+    /// that ended here would end on the keystroke that asked to stay in it.  The
+    /// mode claims `Esc` in [`Self::handle_key_events`] instead, ahead of this.
     pub fn escape(&mut self) {
         if self.popup_is_open() {
             self.close_popup();
@@ -405,7 +411,27 @@ impl<'a> ViewManager<'a> {
         // means the same thing in both: back out.  With a popup open that is
         // dismissing the popup (`escape` closes it first); with none it is
         // leaving an issue's detail view for its list.
+        //
+        // Between those two sits a view that has taken on a mode, and the mode
+        // gets the same first refusal a popup has: one keystroke backs out of one
+        // thing, so `Esc` in the issue list's dependency mode leaves the mode and
+        // does not also move the view anywhere.  It is asked here rather than
+        // folded into `escape`, because `App::handle_key_events` calls `escape`
+        // after every event the loop forwards - so a mode that ended inside
+        // `escape` would end on the very `Enter` that asked to stay in it.
+        //
+        // A popup still comes first, which is what the `popup_is_open` guard is:
+        // with one open the user is typing, and dismissing what they are typing
+        // into beats leaving a mode underneath it.  `escape` then does what it
+        // always did with this keystroke, closing the popup before it looks at
+        // anything else.
         if matches!(key_event.code, KeyCode::Esc) {
+            if !self.popup_is_open()
+                && let Some(tab) = self.active_mut()
+                && tab.view.exit_claimed_mode()
+            {
+                return Ok(None);
+            }
             self.escape();
             return Ok(None);
         }
@@ -592,6 +618,23 @@ impl App<'_> {
                                                 .set_state(&target, &issue.id, new_state)?;
                                         }
                                     }
+                                    DbEvent::ToggleDependency { issue, dep } => {
+                                        // Both handles come with the event, so -
+                                        // unlike the tag/assignee/state arms just
+                                        // above, which read the selected issue
+                                        // out of the tab here - there is nothing
+                                        // to look up: the widget that asked for
+                                        // this named the anchor and the candidate
+                                        // when it produced the event, and reading
+                                        // the selection back here could only read
+                                        // out whatever happened to be highlighted
+                                        // by the time the event was handled.
+                                        // It is quick enough to keep the TUI up,
+                                        // like those three: no editor and no
+                                        // network, one worktree and a commit.
+                                        self.ent_manager
+                                            .toggle_dependency(&target, &issue, &dep)?;
+                                    }
                                 }
                                 // Only the tab that was just acted on has
                                 // changed underneath us.
@@ -637,7 +680,12 @@ impl App<'_> {
                 self.view_manager.select_tab(digit as usize - '1' as usize);
             }
             _ => {
-                // cursed
+                // cursed: the tab that produced an event is backed out of before
+                // the event is forwarded, which is how a popup that submitted
+                // closes itself.  It runs for *every* event, which is why a mode a
+                // toggle is meant to leave running - the issue list's dependency
+                // mode - claims its keys ahead of `escape` rather than ending
+                // inside it.
                 if let Some(event) = self.view_manager.handle_key_events(key_event)? {
                     // TODO: this doesn't belong here
                     self.view_manager.escape();

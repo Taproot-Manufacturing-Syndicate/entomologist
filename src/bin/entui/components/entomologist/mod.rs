@@ -1,6 +1,9 @@
 pub mod ui;
 
 use core::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+
 use entomologist::git::BranchLocation;
 use entomologist::repo::Repo;
 use entomologist::{
@@ -168,19 +171,20 @@ impl TabView {
         !matches!(self, TabView::Unavailable(_))
     }
 
-    /// Reload this tab's body from its repo, keeping the selected issue and
-    /// the scroll position where they were.
+    /// Reload this tab's body from its repo, keeping the selected issue, the
+    /// scroll position, and any mode the view was in where they were.
+    ///
+    /// The mode is carried over by the same read-out-and-hand-over that carries
+    /// the selection, because a rebuild is a whole replacement of the widget and
+    /// a mode held inside the old one would simply not exist in the new one -
+    /// which is what a dependency toggle does to the list it is toggling in.
     pub fn refresh(&mut self, target: &RepoTarget) {
         match self {
             TabView::Overview(widget) => {
-                let selected = widget.get_selected();
-                let offset = widget.get_list_offset();
+                let saved = widget.save();
                 *self = match OverviewWidget::new_in(target) {
                     Ok(inner) => {
-                        if let Some(selected) = selected {
-                            inner.select_issue_by_id(&selected.id);
-                            inner.set_list_offset(offset);
-                        }
+                        inner.restore(saved);
                         TabView::Overview(inner)
                     }
                     Err(e) => TabView::Unavailable(format!("failed to open issue database: {e}")),
@@ -215,6 +219,29 @@ impl TabView {
             TabView::Unavailable(_) => Ok(None),
         }
     }
+
+    /// Hand `Esc` to a mode this view is in, and leave the mode.
+    ///
+    /// True means the view *was* in such a mode and has now left it, so the
+    /// caller must not go on to back the tab out of the view as well: one
+    /// keystroke backs out of exactly one thing.  That is the whole reason this
+    /// is a separate method rather than another arm of
+    /// [`ViewManager::escape`][crate::app::ViewManager::escape] - `escape` runs
+    /// after every event the loop forwards, so a mode that ended there would end
+    /// on the very toggle that asked to stay in it.
+    ///
+    /// The issue list's dependency selection is the only mode that claims the
+    /// key today.  A popup's claim on `Esc` is not handled here because a popup
+    /// is not a view: it hangs off the tab, and dismissing it is still
+    /// `escape`'s job.
+    pub fn exit_claimed_mode(&mut self) -> bool {
+        match self {
+            TabView::Overview(widget) => widget.exit_dep_mode(),
+            // The detail view has no mode of its own; `d` is bound in the list
+            // and nowhere else, so there is nothing here to leave.
+            TabView::IssueDetail(_) | TabView::Unavailable(_) => false,
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -227,6 +254,17 @@ pub enum Error {
     InvalidIssue,
     #[error("invalid tag")]
     InvalidTag,
+    /// A dependency toggle asked to make an issue depend on itself.
+    ///
+    /// The library refuses this too (`IssueError::DepSelf`), but refusing it
+    /// here keeps the façade's own rule in one place: the anchor and the
+    /// candidate are two handles the widget handed us, and an issue toggled
+    /// against itself is the widget's cursor sitting on the anchor, i.e. a
+    /// request that should never have been made in the first place.  Catching
+    /// it before `open_mut()` also means the rejected keystroke never costs a
+    /// git worktree.
+    #[error("an issue cannot depend on itself")]
+    SelfDependency,
     #[error(transparent)]
     GitError(#[from] entomologist::git::GitError),
     #[error(transparent)]
@@ -244,6 +282,16 @@ pub struct Entry {
     assignee: Option<String>,
     tags: Vec<String>,
     description: String,
+    /// The handles of the issues this one depends on, copied verbatim from the
+    /// [`Issue`] - handles, never titles, because a handle is the only form a
+    /// dependency survives in inside a snapshot.
+    ///
+    /// An `Issue` names its dependencies by UUID and nothing else, so naming
+    /// one means looking that UUID up somewhere.  The preview pane does so in
+    /// the only way a render pass is allowed to: against the snapshot the
+    /// widget already holds, which is why `OverviewWidget::dependency_lookup`
+    /// exists and why a dependency on a terminal-state issue cannot be named.
+    dependencies: Option<Vec<IssueHandle>>,
 }
 
 impl Entry {
@@ -255,6 +303,7 @@ impl Entry {
             assignee: issue.assignee.clone(),
             tags: issue.tags.clone(),
             description: issue.description.clone(),
+            dependencies: issue.dependencies.clone(),
         }
     }
 }
@@ -383,26 +432,12 @@ impl From<entomologist::issue::State> for IssueListItem {
     }
 }
 
-impl From<&IssueListItem> for ratatui::widgets::ListItem<'_> {
-    fn from(value: &IssueListItem) -> Self {
-        match value {
-            IssueListItem::Heading(state) => {
-                let s = format!("\n--- {state} ---\n\n").to_uppercase();
-                ratatui::widgets::ListItem::new(
-                    ratatui::text::Text::from(s).style(ratatui::style::Style::default().bold()),
-                )
-            }
-            IssueListItem::Issue(issue) => {
-                let title = issue.title();
-                let comments = match issue.comments.len() {
-                    0 => String::from("    "),
-                    n => format!("🗨️ {n}"),
-                };
-                ratatui::widgets::ListItem::new(format!("{comments}  {title}"))
-            }
-        }
-    }
-}
+// How a list item becomes a row of the `List` is the render pass's business, so
+// it lives in `ui` next to the widget that draws it - and it is a function
+// taking the dependency mode as an argument rather than the `From` impl it was,
+// because ratatui gives a `List` exactly one highlight style, so marking some
+// rows and not others means styling every row as it is built, which means
+// knowing the mode the row is being built in.
 
 #[derive(Debug)]
 pub struct OverviewWidget {
@@ -415,6 +450,16 @@ pub struct OverviewWidget {
     // safety: this is only accessed from the UI thread
     list_state: RefCell<ListState>,
     selected_issue: RefCell<Option<Entry>>,
+
+    /// Whether the list is selecting dependencies, and against which issue.
+    ///
+    /// Kept here rather than on the tab or the view manager because it is the
+    /// list's own mode: the rows it marks are this widget's rows, and the anchor
+    /// is one of them.  It is preserved across a rebuild by
+    /// [`TabView::refresh`] exactly as the selection and the scroll offset are,
+    /// because a toggle rebuilds the widget and the user is expected to chain
+    /// toggles without re-entering the mode.
+    dep_mode: Mutex<DepMode>,
 }
 
 impl OverviewWidget {
@@ -460,7 +505,163 @@ impl OverviewWidget {
             list_items,
             list_state: RefCell::new(ListState::default()),
             selected_issue: RefCell::new(None),
+            // A rebuilt widget starts out of the mode; `TabView::refresh` puts
+            // the mode back afterwards, the same way it puts the selection back.
+            dep_mode: Mutex::new(DepMode::Off),
         })
+    }
+
+    /// Read out everything [`Self::restore`] puts back.
+    fn save(&self) -> OverviewSaved {
+        OverviewSaved {
+            offset: self.get_list_offset(),
+            // The cursor off the list state, not `get_selected`: the selection is
+            // only written back by a render, and the refresh that reads this out
+            // can come before the next frame has been drawn.
+            issue: self.selected_issue_id(),
+            dep_mode: self.dep_mode_state().clone(),
+        }
+    }
+
+    /// Put back what [`Self::save`] read out, on a freshly loaded widget.
+    ///
+    /// One path for both modes, because a dependency toggle changes no row of the
+    /// list: the list is ordered by state and creation time, and a dependency is
+    /// neither, so the rows that come back are the rows that were there.  What is
+    /// carried is therefore the same cursor the plain list carries, plus the mode.
+    fn restore(&self, saved: OverviewSaved) {
+        let OverviewSaved {
+            offset,
+            issue,
+            dep_mode,
+        } = saved;
+        *self.dep_mode_state() = dep_mode;
+        if let Some(issue) = issue {
+            self.select_issue_by_id(&issue);
+        }
+        self.set_list_offset(offset);
+    }
+
+    /// The dependency handles this widget's list can name, keyed by handle and
+    /// pointing at the list row that shows them.
+    ///
+    /// This is the snapshot-only half of naming a dependency in the preview
+    /// pane.  An `Issue` carries its dependencies as bare UUIDs, so showing a
+    /// readable one means resolving the UUID against something, and the only
+    /// something a render pass may consult is the data it already has: opening
+    /// a worktree to read one title would block the event loop on git I/O on
+    /// every frame, and would put a database read inside the `Widget` trait,
+    /// which has no error path for it.  The list rows are that already-held
+    /// data, and they carry title and state for free.
+    ///
+    /// What is *not* in here is the set that matters most for dependencies:
+    /// `new_in` keeps only the non-terminal states, so a dependency on an issue
+    /// that is `Done` or `WontDo` - which is what a finished dependency looks
+    /// like, so this is the common case and not a corner - has no row to
+    /// resolve to.  Such a handle stays unresolved, and the preview shows its
+    /// short UUID instead of a title; see the preview rendering in `ui.rs`.
+    ///
+    /// Private to the module rather than `pub(crate)`, like `list_items` itself:
+    /// it hands out `&IssueListItem`, which no module outside this one can name,
+    /// and the only caller is the preview rendering in the `ui` submodule.
+    fn dependency_lookup(&self) -> HashMap<&IssueHandle, &IssueListItem> {
+        self.list_items
+            .iter()
+            .filter_map(|item| match item {
+                IssueListItem::Issue(issue) => Some((&issue.id, item)),
+                IssueListItem::Heading(_) => None,
+            })
+            .collect()
+    }
+
+        /// The dependency mode, without panicking on a poisoned lock.
+    ///
+    /// Poisoning means some other thread panicked while holding the mutex.  This
+    /// widget's state is touched from the UI thread only, so the only way to get
+    /// here is a panic that was already unwinding elsewhere, and `DepMode` has no
+    /// invariant a panic could have left broken - it is an enum with one String in
+    /// it.  Recovering the value is therefore strictly better than the panic a
+    /// `expect` would add on top of the one already happening, and a render has no
+    /// way to report one.
+    fn dep_mode_state(&self) -> std::sync::MutexGuard<'_, DepMode> {
+        self.dep_mode
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Is the list in dependency selection mode?
+    pub fn in_dep_mode(&self) -> bool {
+        self.dep_mode_state().is_selecting()
+    }
+
+    /// The handle of the anchor whose dependencies the list is selecting, or
+    /// `None` when the list is not in dependency selection mode.
+    ///
+    /// The handle is asked for separately from the flag because a refresh has
+    /// to hand both halves to the widget that replaces this one: a mode that
+    /// outlived its anchor would mark nothing and would toggle nothing.
+    pub fn dep_anchor(&self) -> Option<IssueHandle> {
+        self.dep_mode_state().anchor()
+    }
+
+    /// Whether the issue under the cursor is the anchor, or one of the anchor's
+    /// dependencies - what the list renders each row from.
+    ///
+    /// The anchor's dependencies are read out of the anchor's own row, which is
+    /// the same snapshot the preview names them from, so the marks on the rows and
+    /// the list in the preview cannot disagree with each other.
+    ///
+    /// An empty set with the mode on is not an unusual state, it is the normal one
+    /// to land in: a freshly filed issue depends on nothing, and that is precisely
+    /// when the mode is most useful, because every `Enter` in it is then an
+    /// addition.
+    fn dep_rows(&self) -> DepRows {
+        let Some(anchor) = self.dep_anchor() else {
+            return DepRows::Off;
+        };
+        let mut deps = HashSet::new();
+        for item in &self.list_items {
+            if let IssueListItem::Issue(issue) = item
+                && issue.id == anchor
+            {
+                if let Some(list) = &issue.dependencies {
+                    deps.extend(list.iter().cloned());
+                }
+                break;
+            }
+        }
+        DepRows::Selecting { anchor, deps }
+    }
+
+    /// Leave dependency selection mode, reporting whether the list was in it.
+    ///
+    /// This is the key handler's `d`-to-exit and, through
+    /// [`TabView::exit_claimed_mode`], its `Esc`-to-exit; the anchor goes with
+    /// the mode, since a mode without an anchor is not a mode.
+    fn exit_dep_mode(&mut self) -> bool {
+        let was = self.dep_mode_state().is_selecting();
+        *self.dep_mode_state() = DepMode::Off;
+        was
+    }
+
+    /// Enter dependency selection mode with the issue under the cursor as the
+    /// anchor, or leave it if it is already on.
+    ///
+    /// With nothing under the cursor - an empty list, or the cursor sitting on a
+    /// State heading, which names no issue - there is no anchor to select
+    /// against, so the mode does not open rather than opening on nothing.
+    fn toggle_dep_mode(&mut self) {
+        if self.dep_mode_state().is_selecting() {
+            *self.dep_mode_state() = DepMode::Off;
+            return;
+        }
+        // The cursor, not `get_selected`: the selection is only written back by
+        // a render, and this is reached from a key handler that a test (and the
+        // event loop, between a refresh and the first frame after it) can reach
+        // before any render has happened.
+        if let Some(anchor) = self.selected_issue_id() {
+            *self.dep_mode_state() = DepMode::Selecting { anchor };
+        }
     }
 
     /// How many Issues this widget has loaded, ignoring State headings.
@@ -527,15 +728,68 @@ impl OverviewWidget {
         s.select(None);
     }
 
+    /// Put the cursor on a row by index, State heading included.
+    ///
+    /// The keys never do this - `select_next` and `select_previous` skip the
+    /// headings - but the index is the list state's own, and a refresh that
+    /// clamps it can leave it on a heading.  `pub(crate)` so a test can put it
+    /// there deliberately instead of arranging for a clamp, and read by nothing
+    /// else - hence `cfg(test)`, so the binary itself does not carry a method only
+    /// the tests call.
+    #[cfg(test)]
+    pub(crate) fn select_row(&self, index: Option<usize>) {
+        self.list_state.borrow_mut().select(index);
+    }
+
     pub fn get_selected(&self) -> Option<Entry> {
         self.selected_issue.borrow().clone()
     }
+
+    /// The handle of the issue the cursor is on, straight off the list state.
+    ///
+    /// `get_selected` answers from `selected_issue`, which only a render writes
+    /// back, so between a refresh and the next frame it hands back the issue the
+    /// *old* widget had under the cursor.  A key that is about to change the
+    /// database must not act on that, so it asks the state instead.
+    fn selected_issue_id(&self) -> Option<IssueHandle> {
+        let index = self.list_state.borrow().selected()?;
+        match self.list_items.get(index) {
+            Some(IssueListItem::Issue(issue)) => Some(issue.id.clone()),
+            // A heading names no issue, and an index past the end of a list that
+            // has shrunk since the state was last corrected names none either.
+            Some(IssueListItem::Heading(_)) | None => None,
+        }
+    }
+
     pub fn handle_key_events(
         &mut self,
         key_event: KeyEvent,
     ) -> color_eyre::Result<Option<UiEvent>> {
         match key_event.code {
             KeyCode::Enter => {
+                // In dependency mode the cursor is a candidate dependency, not
+                // an issue to open, so Enter flips the relationship instead of
+                // navigating.
+                if let Some(anchor) = self.dep_anchor() {
+                    let Some(dep) = self.selected_issue_id() else {
+                        // The cursor is on a State heading, or on nothing at all:
+                        // there is no row here to make a dependency of anything,
+                        // and the issue list's Enter has never done anything in
+                        // that position either.
+                        return Ok(None);
+                    };
+                    if dep == anchor {
+                        // The anchor under its own cursor would be a
+                        // self-dependency.  The manager and the library both
+                        // refuse that, but a keystroke that can only ever be an
+                        // error should not be sent as a request at all.
+                        return Ok(None);
+                    }
+                    return Ok(Some(UiEvent::ToggleDependency {
+                        issue: anchor,
+                        dep: dep.clone(),
+                    }));
+                }
                 if let Some(issue) = self.get_selected() {
                     Ok(Some(UiEvent::View(issue)))
                 } else {
@@ -566,9 +820,99 @@ impl OverviewWidget {
                     Ok(None)
                 }
             }
+            // `d` is the mode's one key in both directions.  It is not bound in
+            // the detail view, so the mode belongs to the list alone.
+            KeyCode::Char('d') => {
+                self.toggle_dep_mode();
+                Ok(None)
+            }
             _ => Ok(None),
         }
     }
+}
+
+/// Whether the issue list is selecting dependencies, and against which issue.
+///
+/// The mode lives in a [`Mutex`] rather than a [`RefCell`] like everything else
+/// in this widget for one reason: the widget is rebuilt on every refresh
+/// ([`TabView::refresh`]), and a `RefCell` borrow panics when a value taken out
+/// of one is still held while another borrow starts.  A refresh takes the
+/// selected handle and the mode out of the old widget and hands them to the new
+/// one, so those borrows overlap - and the panic lands in the middle of a frame
+/// draw, where nothing can report it usefully.  A `Mutex` hands out a copy of a
+/// `Copy` state instead, cannot be double-borrowed by one thread, and is not
+/// held across a database read or an await, so it cannot deadlock either: like
+/// every other piece of state in this widget it is touched only from the UI
+/// thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepMode {
+    /// Plain issue list: `Enter` opens the issue under the cursor.
+    Off,
+    /// Selecting dependencies of the anchor issue.
+    Selecting {
+        /// The anchor whose dependencies are being selected: the issue that was
+        /// under the cursor when `d` was pressed, and the issue every
+        /// [`UiEvent::ToggleDependency`] from here names first.
+        anchor: IssueHandle,
+    },
+}
+
+impl DepMode {
+    fn is_selecting(&self) -> bool {
+        matches!(self, Self::Selecting { .. })
+    }
+
+    fn anchor(&self) -> Option<IssueHandle> {
+        match self {
+            Self::Selecting { anchor } => Some(anchor.clone()),
+            Self::Off => None,
+        }
+    }
+}
+
+/// What one overview widget carries across the rebuild that
+/// [`TabView::refresh`] performs.
+///
+/// The rebuild throws the widget away and loads a new one from the branch, so
+/// everything the user was in the middle of has to be read out of the old one
+/// first and handed to the replacement - the same reason the selection and the
+/// scroll offset were already carried over, and the reason a dependency mode
+/// that lived only in the widget would die on the first toggle.
+///
+#[derive(Debug)]
+struct OverviewSaved {
+    /// How far the list was scrolled down.
+    offset: usize,
+    /// The issue the cursor was on, if it was on one.
+    ///
+    /// The cursor is carried as an issue and not as a row index, so a refresh that
+    /// puts a row above the cursor - a new issue filed with `n`, or one that moved
+    /// state group - leaves it on the issue it was on rather than on whatever slid
+    /// underneath it.  An issue that has left the list altogether, because it
+    /// reached a terminal state, leaves the cursor nowhere: the row it stood on is
+    /// genuinely gone.
+    issue: Option<IssueHandle>,
+    /// The dependency mode, and its anchor.
+    dep_mode: DepMode,
+}
+
+/// What the render pass needs to know about dependency mode, for one frame.
+///
+/// Taken out of the widget once per frame and then read by every row, rather than
+/// reached back into the widget per row: the render borrows the list state
+/// mutably to draw with, and a row that asked the widget for the mode as it went
+/// would borrow it again from inside that.  It owns its two pieces for the same
+/// reason - there is no borrow of the widget that may live past this call.
+#[derive(Debug)]
+pub enum DepRows {
+    /// Not in dependency mode: no row is marked.
+    Off,
+    /// In dependency mode against `anchor`, with `deps` the anchor's dependencies
+    /// as this widget's snapshot of them holds them.
+    Selecting {
+        anchor: IssueHandle,
+        deps: HashSet<IssueHandle>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -760,6 +1104,52 @@ impl EntManager {
             return Err(Error::InvalidIssue);
         };
         issue.edit_description()?;
+        Ok(())
+    }
+
+    /// Toggle whether `dep_id` is one of `issue_id`'s dependencies.
+    ///
+    /// Whether this adds or removes is decided *here*, from the committed
+    /// state, rather than by the caller: the widget that asks for a toggle
+    /// only says "flip this", and whatever it had highlighted came from a list
+    /// it loaded some keystrokes ago.  So the mut session's own deserialized
+    /// `dependencies` - the anchor issue as committed at the moment this
+    /// session opened, which is what `open_mut()` re-reads from the branch -
+    /// is the thing consulted, never a UI snapshot.  Deciding from stale state
+    /// would turn a toggle into a no-op or a spurious `DepNotFound` whenever
+    /// another process or another tab changed the list in between.
+    ///
+    /// The consequence is that neither of the library's two dependency errors
+    /// is reachable in ordinary operation: `add_dependency` is only called when
+    /// the dependency is absent (so its idempotent early-return never fires),
+    /// and `remove_dependency` only when it is present (so `DepNotFound` cannot
+    /// fire), while `DepSelf` is refused above before any session is opened.
+    /// That is a consequence and not a contract, though - a concurrent writer
+    /// could still slip between the check and the act - so any library error
+    /// is returned as an `Error` like every other mutation here, and the event
+    /// loop's existing `?` path reports it rather than the TUI panicking.
+    pub fn toggle_dependency(
+        &self,
+        target: &RepoTarget,
+        issue_id: &IssueHandle,
+        dep_id: &IssueHandle,
+    ) -> Result<(), Error> {
+        if issue_id == dep_id {
+            return Err(Error::SelfDependency);
+        }
+        let mut issues = target.open_mut()?;
+        let Some(issue) = issues.get_issue_mut(issue_id) else {
+            return Err(Error::InvalidIssue);
+        };
+        if issue
+            .dependencies
+            .as_ref()
+            .is_some_and(|deps| deps.contains(dep_id))
+        {
+            issue.remove_dependency(dep_id.clone())?;
+        } else {
+            issue.add_dependency(dep_id.clone())?;
+        }
         Ok(())
     }
 }

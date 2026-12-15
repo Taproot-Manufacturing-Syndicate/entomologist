@@ -49,6 +49,12 @@ pub enum UiEvent {
     Tag(String),
     Assign(Option<String>),
     EditDescription(IssueHandle),
+    /// Toggle whether `dep` is a dependency of `issue`, as described on
+    /// [`DbEvent::ToggleDependency`] - which is what this turns into.
+    ToggleDependency {
+        issue: IssueHandle,
+        dep: IssueHandle,
+    },
     View(Entry),
 }
 
@@ -62,6 +68,23 @@ pub enum DbEvent {
     Tag(String),
     Assign(Option<String>),
     EditDescription(IssueHandle),
+    /// Toggle whether `dep` is one of `issue`'s dependencies.
+    ///
+    /// This is the one database event that carries two issue handles, and the
+    /// reason is that the other two arguments it could name are already taken:
+    /// every other variant here mutates the *selected* issue, which the event
+    /// loop reads out of the tab's view, so none of them needs to say which
+    /// issue it means.  A dependency is different - it names two issues at
+    /// once, the anchor whose `dependencies` list changes and the candidate
+    /// dependency sitting under the cursor - and neither of the two can be
+    /// inferred from the selection: the selection is the *candidate*, while the
+    /// mutation lands on the anchor.  Guessing wrong would silently attach a
+    /// dependency to the wrong issue, so both handles travel with the event and
+    /// the handler passes them straight through.
+    ToggleDependency {
+        issue: IssueHandle,
+        dep: IssueHandle,
+    },
 }
 
 /// Application events.
@@ -98,6 +121,9 @@ impl AppEvent {
             UiEvent::Tag(tag) => AppEvent::Db(repo, DbEvent::Tag(tag)),
             UiEvent::Assign(assignee) => AppEvent::Db(repo, DbEvent::Assign(assignee)),
             UiEvent::EditDescription(id) => AppEvent::Db(repo, DbEvent::EditDescription(id)),
+            UiEvent::ToggleDependency { issue, dep } => {
+                AppEvent::Db(repo, DbEvent::ToggleDependency { issue, dep })
+            }
         }
     }
 }
