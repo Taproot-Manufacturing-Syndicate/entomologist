@@ -33,11 +33,13 @@ pub enum Event {
     App(AppEvent),
 }
 
-/// Application events.
+/// An event produced by a widget or a popup.
 ///
-/// You can extend this enum with your own custom events.
+/// Widgets don't know which repository the user is looking at, so they emit
+/// one of these and [`crate::app::ViewManager`] turns it into an
+/// [`AppEvent`] by adding the tab (and therefore the repo) it came from.
 #[derive(Clone, Debug)]
-pub enum AppEvent {
+pub enum UiEvent {
     /// Quit the application.
     Quit,
     Sync,
@@ -47,8 +49,57 @@ pub enum AppEvent {
     Tag(String),
     Assign(Option<String>),
     EditDescription(IssueHandle),
-    // TODO: move to UIEvent
     View(Entry),
+}
+
+/// An event that reads and writes one repository's issue database.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DbEvent {
+    Sync,
+    NewIssue,
+    AddComment(IssueHandle),
+    SetState(entomologist::issue::State),
+    Tag(String),
+    Assign(Option<String>),
+    EditDescription(IssueHandle),
+}
+
+/// Application events.
+///
+/// You can extend this enum with your own custom events.
+///
+/// `PartialEq` exists so the tests can assert which repo an event was
+/// stamped with; nothing in the app needs to compare events.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AppEvent {
+    /// Quit the application.
+    Quit,
+    /// An event that touches a repository's issue database, carrying the
+    /// index of the tab (and so the repo) it was produced in.  Without the
+    /// index a key pressed in one tab would mutate whichever repo the
+    /// event loop happened to be pointed at.
+    Db(usize, DbEvent),
+    /// Show an issue's detail view in the tab that asked for it.  This only
+    /// touches the tab it comes from, which the view manager knows, so it
+    /// needs no index.
+    View(Entry),
+}
+
+impl AppEvent {
+    /// Stamp a widget's event with the index of the tab it came from.
+    pub fn stamp(repo: usize, event: UiEvent) -> AppEvent {
+        match event {
+            UiEvent::Quit => AppEvent::Quit,
+            UiEvent::View(entry) => AppEvent::View(entry),
+            UiEvent::Sync => AppEvent::Db(repo, DbEvent::Sync),
+            UiEvent::NewIssue => AppEvent::Db(repo, DbEvent::NewIssue),
+            UiEvent::AddComment(id) => AppEvent::Db(repo, DbEvent::AddComment(id)),
+            UiEvent::SetState(state) => AppEvent::Db(repo, DbEvent::SetState(state)),
+            UiEvent::Tag(tag) => AppEvent::Db(repo, DbEvent::Tag(tag)),
+            UiEvent::Assign(assignee) => AppEvent::Db(repo, DbEvent::Assign(assignee)),
+            UiEvent::EditDescription(id) => AppEvent::Db(repo, DbEvent::EditDescription(id)),
+        }
+    }
 }
 
 #[derive(Debug)]

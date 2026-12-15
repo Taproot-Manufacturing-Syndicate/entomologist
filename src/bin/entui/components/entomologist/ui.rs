@@ -15,8 +15,8 @@ use entomologist::issue::State;
 use tui_widget_list::{ListBuilder, ListView};
 
 use crate::components::entomologist::{
-    CommentEntry, CommentsList, Entry, IssueDetailWidget, OverviewWidget, StateSelectorWidget,
-    TextEntryPopup,
+    CommentEntry, CommentsList, Entry, IssueDetailWidget, OverviewWidget,
+    StateSelectorWidget, TabView, TextEntryPopup,
 };
 
 // have to do this since neither Widget nor Issue were defined in this crate
@@ -43,6 +43,45 @@ impl Widget for &Entry {
         let pg = Paragraph::new(text).wrap(Wrap { trim: false }).block(block);
 
         pg.render(area, buf);
+    }
+}
+
+impl Widget for &TabView {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        match &self {
+            TabView::Overview(widget) => {
+                let layout = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints(vec![
+                        Constraint::Percentage(100),
+                        // Constraint::Percentage(50),
+                    ])
+                    .split(area);
+
+                // BLOCK 0 - ISSUE LIST
+                widget.render(layout[0], buf);
+            }
+            TabView::IssueDetail(widget) => {
+                let layout = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints(vec![
+                        Constraint::Percentage(100),
+                        // Constraint::Percentage(50),
+                    ])
+                    .split(area);
+
+                // BLOCK 0 - ISSUE LIST
+                widget.render(layout[0], buf);
+            }
+            // This tab's repo has no usable issue database; say so in the
+            // tab's own area instead of failing the whole app.
+            TabView::Unavailable(reason) => {
+                let pg = Paragraph::new(reason.as_str())
+                    .block(Block::bordered().title("NO DATABASE"))
+                    .alignment(Alignment::Center);
+                pg.render(area, buf);
+            }
+        }
     }
 }
 
