@@ -37,6 +37,13 @@ impl IssuesMut {
         Ok(Self { gitdb_mut, issues })
     }
 
+    /// Read Issues from a git ref in the repository at `repo`.
+    pub fn new_from_git_in(repo: &std::path::Path, git_ref: &str) -> Result<Self, Error> {
+        let gitdb_mut = crate::gitdb::GitDbMut::get_in(repo, git_ref)?;
+        let issues = crate::Issues::new_from_dir(gitdb_mut.path())?;
+        Ok(Self { gitdb_mut, issues })
+    }
+
     /// Get the path of the git worktree used as the backing store.
     pub fn path(&self) -> &std::path::Path {
         self.gitdb_mut.path()

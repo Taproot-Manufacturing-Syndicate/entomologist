@@ -47,6 +47,14 @@ impl Issues {
         Ok(issues)
     }
 
+    /// Read Issues from a git ref in the repository at `repo`.
+    pub fn new_from_git_in(repo: &std::path::Path, git_ref: &str) -> Result<Self, Error> {
+        let gitdb = crate::gitdb::GitDb::get_in(repo, git_ref)?;
+        let issues = Self::new_from_dir(gitdb.path())?;
+        // Drop the GitDb, this destroys the underlying worktree.
+        Ok(issues)
+    }
+
     /// Look up an Issue by its id.
     pub fn get_issue(&self, issue_id: &str) -> Option<&crate::Issue> {
         self.issues.get(issue_id)

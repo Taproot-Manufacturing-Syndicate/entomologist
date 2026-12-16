@@ -1,13 +1,62 @@
+use std::path::Path;
+
 use clap::Parser;
 
 use entomologist::issue::State;
+use entomologist::repo::Repo;
+
+/// The branch `ent` uses for a single repository's issues when the user
+/// doesn't name one with --issues-branch.
+const DEFAULT_ISSUES_BRANCH: &str = "entomologist-data";
 
 #[derive(Debug, clap::Parser)]
 #[command(version, about, long_about = None)]
 struct Args {
     /// Branch containing issues.
-    #[arg(short = 'b', long, default_value_t = String::from("entomologist-data"))]
+    #[arg(short = 'b', long, default_value_t = String::from(DEFAULT_ISSUES_BRANCH))]
     issues_branch: String,
+
+    /// Work across every repository with an issue database under the current
+    /// directory, found by scanning the filesystem.
+    ///
+    /// Without this, ent works on the repository in the current directory.
+    /// With it, each discovered repository carries its own issue branch, so
+    /// --issues-branch no longer applies.
+    ///
+    /// Like --repo this is a mode selector, so it goes before the subcommand:
+    /// `ent --discover list`, never `ent list --discover`.
+    //
+    // Deliberately not `global`.  A global flag is also validated against the
+    // subcommand's own matches, where its siblings are not visible, and that is
+    // fatal for --repo's `requires`: declared alongside `global`, it would
+    // reject the well-formed `ent --discover list --repo alpha`, because the
+    // subcommand's matches hold --repo but never the parent's --discover.  A
+    // hand-rolled check stood in for that declaration until both flags were made
+    // top-level-only.
+    #[arg(long = "discover", conflicts_with = "issues_branch")]
+    discover: bool,
+
+    /// Repository to operate on, by directory name (basename) or path; the
+    /// default is every discovered repository.  It names one repository out of
+    /// the set --discover scans for, so it requires --discover, and - like
+    /// --discover - it goes before the subcommand.
+    //
+    // The conflict with --issues-branch is declared here too, and not only
+    // because --discover declares it: clap drops a `requires` requirement when
+    // the required argument conflicts with something the user actually typed.
+    // `--repo alpha --issues-branch foo` would therefore get past `requires`
+    // (--discover would settle it, but --discover cannot be added, conflicting
+    // as it does with the --issues-branch already there), and --repo would be
+    // parsed and then never read.  Conflicting directly closes that gap;
+    // main()'s debug_assert is what notices if it ever opens again.
+    #[arg(
+        short = 'r',
+        long = "repo",
+        value_name = "REPO",
+        requires = "discover",
+        conflicts_with = "issues_branch"
+    )]
+    repo: Option<String>,
 
     /// Type of behavior/output.
     #[command(subcommand)]
@@ -110,10 +159,76 @@ enum Commands {
     },
 }
 
-fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
+/// The repository that a command operates on.
+///
+/// These two cases are deliberately kept apart, because they differ in one
+/// important way: opening the issue branch of `Target::Cwd` auto-creates the
+/// branch when it doesn't exist (the long-standing behavior of `ent` in a
+/// single repo), while opening the issue branch of `Target::Repo` only ever
+/// reads a branch that is already there.  That keeps a read-only
+/// `ent --discover list` from committing a new branch into every repo it passes.
+#[derive(Debug)]
+enum Target<'a> {
+    /// The repository in the current working directory.
+    Cwd,
+    /// One repository the `--discover` scan found.
+    Repo(&'a Repo),
+}
+
+impl Target<'_> {
+    /// Open the issue branch read-only.
+    fn open(&self, args: &Args) -> anyhow::Result<entomologist::Issues> {
+        match self {
+            Target::Cwd => Ok(entomologist::Issues::new_from_git(&args.issues_branch)?),
+            Target::Repo(repo) => {
+                Ok(entomologist::Issues::new_from_git_in(&repo.path, &repo.branch)?)
+            }
+        }
+    }
+
+    /// Open the issue branch read-write.
+    fn open_mut(&self, args: &Args) -> anyhow::Result<entomologist::IssuesMut> {
+        match self {
+            Target::Cwd => Ok(entomologist::IssuesMut::new_from_git(&args.issues_branch)?),
+            Target::Repo(repo) => {
+                Ok(entomologist::IssuesMut::new_from_git_in(&repo.path, &repo.branch)?)
+            }
+        }
+    }
+
+    /// Run `entomologist::git::sync()` against this repo, returning the
+    /// (remote, branch) pair it synced.  A discovered repo syncs with its
+    /// default remote; the cwd repo takes the remote from the command line, as
+    /// it always has.
+    fn sync(&self, args: &Args, cwd_remote: &str) -> anyhow::Result<(String, String)> {
+        let (remote, branch): (&str, &str) = match self {
+            Target::Cwd => (cwd_remote, &args.issues_branch),
+            Target::Repo(repo) => (&repo.remote, &repo.branch),
+        };
+        let issues = self.open_mut(args)?;
+        entomologist::git::sync(issues.path(), remote, branch)?;
+        Ok((remote.to_string(), branch.to_string()))
+    }
+
+    /// A prefix that identifies this repo on stdout, empty when only one repo
+    /// is in play (so single-repo output is unchanged).
+    fn prefix(&self) -> String {
+        match self {
+            Target::Cwd => String::new(),
+            Target::Repo(repo) => format!("{}: ", repo.name),
+        }
+    }
+}
+
+fn run_command(args: &Args, target: &Target) -> anyhow::Result<()> {
+    let prefix = target.prefix();
     match &args.command {
         Commands::List { filter } => {
-            let issues = entomologist::Issues::new_from_git(git_ref)?;
+            if let Target::Repo(repo) = target {
+                // Several repos are listed back to back, so label them.
+                println!("== {} ==", repo.name);
+            }
+            let issues = target.open(args)?;
             let filter = {
                 let mut f = entomologist::Filter::new();
                 for filter_str in filter {
@@ -244,7 +359,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
         }
 
         Commands::New { description } => {
-            let issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+            let issues = target.open_mut(args)?;
             match entomologist::issue::Issue::new(issues.path(), description) {
                 Err(entomologist::issue::IssueError::EmptyDescription) => {
                     println!("no new issue created");
@@ -262,7 +377,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
         }
 
         Commands::Edit { uuid } => {
-            let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+            let mut issues = target.open_mut(args)?;
             if let Some(issue) = issues.get_issue_mut(uuid) {
                 match issue.edit_description() {
                     Err(entomologist::issue::IssueError::EmptyDescription) => {
@@ -295,11 +410,11 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
         }
 
         Commands::Show { issue_id, comments } => {
-            let issues = entomologist::Issues::new_from_git(git_ref)?;
+            let issues = target.open(args)?;
             let Some(issue) = issues.get_issue(issue_id) else {
                 return Err(anyhow::anyhow!("issue {} not found", issue_id));
             };
-            println!("issue {issue_id}");
+            println!("{prefix}issue {issue_id}");
             println!("author: {}", issue.author);
             if !issue.tags.is_empty() {
                 print!("tags: ");
@@ -366,12 +481,12 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
             new_state,
         } => match new_state {
             Some(new_state) => {
-                let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+                let mut issues = target.open_mut(args)?;
                 match issues.get_issue_mut(issue_id) {
                     Some(issue) => {
                         let current_state = issue.state;
                         issue.set_state(*new_state)?;
-                        println!("issue: {issue_id}");
+                        println!("{prefix}issue: {issue_id}");
                         println!("state: {current_state} -> {new_state}");
                     }
                     None => {
@@ -380,10 +495,10 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
                 }
             }
             None => {
-                let issues = entomologist::Issues::new_from_git(git_ref)?;
+                let issues = target.open(args)?;
                 match issues.get_issue(issue_id) {
                     Some(issue) => {
-                        println!("issue: {issue_id}");
+                        println!("{prefix}issue: {issue_id}");
                         println!("state: {}", issue.state);
                     }
                     None => {
@@ -397,7 +512,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
             issue_id,
             description,
         } => {
-            let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+            let mut issues = target.open_mut(args)?;
             let Some(issue) = issues.get_issue_mut(issue_id) else {
                 return Err(anyhow::anyhow!("issue {} not found", issue_id));
             };
@@ -418,9 +533,8 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
         }
 
         Commands::Sync { remote } => {
-            let issues = entomologist::IssuesMut::new_from_git(git_ref)?;
-            entomologist::git::sync(issues.path(), remote, git_ref)?;
-            println!("synced {git_ref:?} with {remote:?}");
+            let (remote, branch) = target.sync(args, remote)?;
+            println!("{prefix}synced {branch:?} with {remote:?}");
         }
 
         Commands::Assign {
@@ -428,7 +542,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
             new_assignee,
         } => match new_assignee {
             Some(new_assignee) => {
-                let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+                let mut issues = target.open_mut(args)?;
                 let Some(issue) = issues.get_issue_mut(issue_id) else {
                     return Err(anyhow::anyhow!("issue {} not found", issue_id));
                 };
@@ -438,16 +552,16 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
                 };
                 if new_assignee.is_empty() {
                     issue.set_assignee(None)?;
-                    println!("issue: {issue_id}");
+                    println!("{prefix}issue: {issue_id}");
                     println!("assignee: {old_assignee} -> None");
                 } else {
                     issue.set_assignee(Some(new_assignee))?;
-                    println!("issue: {issue_id}");
+                    println!("{prefix}issue: {issue_id}");
                     println!("assignee: {old_assignee} -> {new_assignee}");
                 }
             }
             None => {
-                let issues = entomologist::Issues::new_from_git(git_ref)?;
+                let issues = target.open(args)?;
                 let Some(original_issue) = issues.get_issue(issue_id) else {
                     return Err(anyhow::anyhow!("issue {} not found", issue_id));
                 };
@@ -455,7 +569,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
                     Some(assignee) => assignee.clone(),
                     None => String::from("None"),
                 };
-                println!("issue: {issue_id}");
+                println!("{prefix}issue: {issue_id}");
                 println!("assignee: {old_assignee}");
             }
         },
@@ -466,7 +580,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
                 if tag.is_empty() {
                     return Err(anyhow::anyhow!("invalid zero-length tag"));
                 }
-                let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+                let mut issues = target.open_mut(args)?;
                 let Some(issue) = issues.get_issue_mut(issue_id) else {
                     return Err(anyhow::anyhow!("issue {} not found", issue_id));
                 };
@@ -478,11 +592,14 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
             }
             None => {
                 // Just list the tags.
-                let issues = entomologist::Issues::new_from_git(git_ref)?;
+                let issues = target.open(args)?;
                 let Some(issue) = issues.get_issue(issue_id) else {
                     return Err(anyhow::anyhow!("issue {} not found", issue_id));
                 };
                 match &issue.tags.len() {
+                    // Deliberately unprefixed, like the tag list below: this
+                    // is ent's existing output and single-repo users must not
+                    // see it change.
                     0 => println!("no tags"),
                     _ => {
                         // Could use `format!(" {:?}", issue.tags)`
@@ -503,7 +620,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
         } => match done_time {
             Some(done_time) => {
                 // Add or remove tag.
-                let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+                let mut issues = target.open_mut(args)?;
                 let Some(issue) = issues.get_issue_mut(issue_id) else {
                     return Err(anyhow::anyhow!("issue {} not found", issue_id));
                 };
@@ -517,13 +634,13 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
                 issue.set_done_time(done_time)?;
             }
             None => {
-                let issues = entomologist::Issues::new_from_git(git_ref)?;
+                let issues = target.open(args)?;
                 let Some(issue) = issues.get_issue(issue_id) else {
                     return Err(anyhow::anyhow!("issue {} not found", issue_id));
                 };
                 match &issue.done_time {
-                    Some(done_time) => println!("done_time: {done_time}"),
-                    None => println!("None"),
+                    Some(done_time) => println!("{prefix}done_time: {done_time}"),
+                    None => println!("{prefix}None"),
                 };
             }
         },
@@ -533,7 +650,7 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
             dependency_id,
         } => match dependency_id {
             Some(dep_id) => {
-                let mut issues = entomologist::IssuesMut::new_from_git(git_ref)?;
+                let mut issues = target.open_mut(args)?;
                 if let Some(_dep_issue) = issues.get_issue(dep_id) {
                     if let Some(issue) = issues.get_issue_mut(issue_id) {
                         issue.add_dependency(dep_id.clone())?;
@@ -545,11 +662,11 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
                 };
             }
             None => {
-                let issues = entomologist::Issues::new_from_git(git_ref)?;
+                let issues = target.open(args)?;
                 let Some(issue) = issues.get_issue(issue_id) else {
                     Err(anyhow::anyhow!("issue {} not found", issue_id))?
                 };
-                println!("DEPENDENCIES:");
+                println!("{prefix}DEPENDENCIES:");
                 if let Some(list) = &issue.dependencies {
                     for dependency in list {
                         println!("{dependency}");
@@ -562,6 +679,194 @@ fn handle_command(args: &Args, git_ref: &str) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// The issue id of a command that only *reads* the issue.
+///
+/// Read-only commands can locate the issue themselves by searching the
+/// discovered repos, so they don't need `--repo`.  Every other command writes,
+/// and writes are never spread across repos.
+fn read_only_issue_id(args: &Args) -> Option<&str> {
+    match &args.command {
+        Commands::Show { issue_id, .. } => Some(issue_id),
+        Commands::State {
+            issue_id,
+            new_state: None,
+        } => Some(issue_id),
+        Commands::Assign {
+            issue_id,
+            new_assignee: None,
+        } => Some(issue_id),
+        Commands::Tag { issue_id, tag: None } => Some(issue_id),
+        Commands::DoneTime {
+            issue_id,
+            done_time: None,
+        } => Some(issue_id),
+        Commands::Depend {
+            issue_id,
+            dependency_id: None,
+        } => Some(issue_id),
+        _ => None,
+    }
+}
+
+/// The repos a `--repo` selector picks out of the discovered list: one named
+/// repo, or all of them in scan order.
+fn selected_repos<'a>(args: &Args, repos: &'a [Repo]) -> anyhow::Result<Vec<&'a Repo>> {
+    match &args.repo {
+        Some(sel) => Ok(vec![select_repo(repos, sel)?]),
+        None => Ok(repos.iter().collect()),
+    }
+}
+
+/// The one discovered repo `--repo` names, matched by directory basename or by
+/// path.
+///
+/// Two spellings are accepted because the two ways a user reaches for a repo
+/// differ: from inside the scan root they name its directory (`--repo alpha`),
+/// and from anywhere they can name it by path (`--repo /home/me/src/alpha`,
+/// matched after making the argument absolute so a relative path typed under the
+/// scan root still resolves).  A selector that names nothing, or that names two
+/// repositories - discovery permits two repositories to share a directory name -
+/// is refused rather than guessed at.
+fn select_repo<'a>(repos: &'a [Repo], sel: &str) -> anyhow::Result<&'a Repo> {
+    let sel_abs = std::path::absolute(sel).ok();
+    let found: Vec<&Repo> = repos
+        .iter()
+        .filter(|repo| {
+            repo.name == sel || repo.path == Path::new(sel) || sel_abs.as_ref() == Some(&repo.path)
+        })
+        .collect();
+    match found.as_slice() {
+        [repo] => Ok(repo),
+        [] => Err(anyhow::anyhow!(
+            "--repo {sel:?} matches no discovered repository; the scan found: {}",
+            repo_names(repos),
+        )),
+        many => Err(anyhow::anyhow!(
+            "--repo {sel:?} matches {} of the discovered repositories ({}); name one by its path",
+            many.len(),
+            many.iter()
+                .map(|repo| repo.name.as_str())
+                .collect::<Vec<&str>>()
+                .join(", "),
+        )),
+    }
+}
+
+fn repo_names(repos: &[Repo]) -> String {
+    repos
+        .iter()
+        .map(|repo| repo.name.as_str())
+        .collect::<Vec<&str>>()
+        .join(", ")
+}
+
+/// The single repo a read-only command should use, finding the issue by
+/// searching the discovered repos in scan order.
+fn read_target<'a>(
+    args: &Args,
+    repos: &'a [Repo],
+    issue_id: &str,
+) -> anyhow::Result<&'a Repo> {
+    let mut found = Vec::<&Repo>::new();
+    for repo in selected_repos(args, repos)? {
+        let issues = entomologist::Issues::new_from_git_in(&repo.path, &repo.branch).map_err(
+            |e| {
+                anyhow::Error::new(e).context(format!("failed to read issues from {}", repo.name))
+            },
+        )?;
+        if issues.get_issue(issue_id).is_some() {
+            found.push(repo);
+        }
+    }
+
+    match found.as_slice() {
+        [] => Err(anyhow::anyhow!(
+            "issue {} not found in the discovered repositories ({}: {})",
+            issue_id,
+            repos.len(),
+            repo_names(repos),
+        )),
+        // Two repos that share history can legitimately carry the same issue
+        // id (ids are just directory names), so a duplicate id is ambiguous
+        // rather than something to guess at.
+        [repo] => Ok(repo),
+        _ => Err(anyhow::anyhow!(
+            "issue {} exists in {} of the discovered repositories: {}; specify one with --repo",
+            issue_id,
+            found.len(),
+            found
+                .iter()
+                .map(|repo| repo.name.as_str())
+                .collect::<Vec<&str>>()
+                .join(", "),
+        )),
+    }
+}
+
+/// The single repo a write command should use.  Writes are never spread
+/// across repos, so `--repo` is required unless exactly one repo was discovered
+/// and leaves no choice to make.
+fn write_target<'a>(args: &Args, repos: &'a [Repo]) -> anyhow::Result<&'a Repo> {
+    match &args.repo {
+        Some(_) => selected_repos(args, repos).map(|repos| repos[0]),
+        None if repos.len() == 1 => Ok(&repos[0]),
+        None => Err(anyhow::anyhow!(
+            "writing needs --repo, to name one of the {} discovered repositories: {}",
+            repos.len(),
+            repo_names(repos),
+        )),
+    }
+}
+
+/// Run a command against every repository the scan finds under the current
+/// directory.
+fn run_discovered(args: &Args) -> anyhow::Result<()> {
+    let cwd = std::env::current_dir()?;
+    // The scan runs quietly: unlike the entui launch, `ent --discover` is a
+    // command whose output may be piped, so a progress line would be noise.
+    let discovery = entomologist::discover::discover(&cwd, &mut |_dir, _found| {});
+    let repos = discovery.repos;
+    if repos.is_empty() {
+        return Err(anyhow::anyhow!(
+            "--discover found no repository with an issue database under {}",
+            cwd.display(),
+        ));
+    }
+
+    // Every discovered repo already has an issue database - that is the one
+    // thing the scan tested for - so fanning a read or a `sync` out over them
+    // can never be the thing that invents a branch in a repo that never had
+    // one: the auto-creating `open_mut()` is only reached for a repo the scan
+    // vouched for.  (The single-repo `Target::Cwd` path is untouched:
+    // auto-creating the branch is still what plain `ent sync` has always done.)
+    match &args.command {
+        Commands::List { .. } | Commands::Sync { .. } => {
+            // These two commands visit several repos; everything else runs
+            // against exactly one.
+            let mut failed = false;
+            for repo in selected_repos(args, &repos)? {
+                if let Err(e) = run_command(args, &Target::Repo(repo)) {
+                    eprintln!("{}: {e:#}", repo.name);
+                    failed = true;
+                }
+            }
+            if failed {
+                return Err(anyhow::anyhow!(
+                    "some discovered repositories failed; see above"
+                ));
+            }
+            Ok(())
+        }
+        _ => {
+            let repo = match read_only_issue_id(args) {
+                Some(issue_id) => read_target(args, &repos, issue_id)?,
+                None => write_target(args, &repos)?,
+            };
+            run_command(args, &Target::Repo(repo))
+        }
+    }
 }
 
 fn log_path() -> String {
@@ -582,9 +887,26 @@ fn main() -> anyhow::Result<()> {
     simple_logging::log_to_file(log_path(), log::LevelFilter::Debug).unwrap();
 
     let args: Args = Args::parse();
-    // println!("{:?}", args);
 
-    handle_command(&args, &args.issues_branch)?;
+    // `--repo` needs `--discover`, and clap enforces that (`--repo`'s
+    // `requires`).  Asserted here as well because that enforcement rests on two
+    // of clap's rules interacting: a `default_value` does not make an argument
+    // count as typed for a conflict check, and a `requires` requirement is
+    // dropped when the required argument conflicts with something that *was*
+    // typed.  Either rule changing would let `--repo` parse without
+    // `--discover`, and below that means silently operating on the current
+    // directory while the repository the user named goes unread - so the
+    // invariant is stated where breaking it would be noticed, not left implicit.
+    debug_assert!(
+        args.repo.is_none() || args.discover,
+        "clap let --repo through without --discover; it would be ignored below",
+    );
 
-    Ok(())
+    if !args.discover {
+        // Without --discover, ent operates on the repo in the current directory
+        // and auto-creates its issue branch, as it always has.
+        return run_command(&args, &Target::Cwd);
+    }
+
+    run_discovered(&args)
 }

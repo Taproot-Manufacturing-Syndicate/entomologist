@@ -62,11 +62,18 @@ pub enum Error {
 
 impl GitDb {
     /// Check out a git ref into an ephemeral worktree, in detached
-    /// head mode..
+    /// head mode.
     pub fn get(git_ref: &str) -> Result<GitDb, Error> {
-        ensure_branch_exists(git_ref)?;
+        let repo = std::env::current_dir()?;
+        Self::get_in(&repo, git_ref)
+    }
+
+    /// Check out a git ref into an ephemeral worktree in the repository
+    /// at `repo`, in detached head mode.
+    pub fn get_in(repo: &std::path::Path, git_ref: &str) -> Result<GitDb, Error> {
+        ensure_branch_exists(repo, git_ref)?;
         Ok(GitDb {
-            worktree: worktree::Worktree::new_detached(git_ref)?,
+            worktree: worktree::Worktree::new_detached_in(repo, git_ref)?,
         })
     }
 
@@ -88,9 +95,16 @@ impl GitDbMut {
     /// Check out a git ref into an ephemeral worktree, in normal (named
     /// branch) mode.
     pub fn get(git_ref: &str) -> Result<GitDbMut, Error> {
-        ensure_branch_exists(git_ref)?;
+        let repo = std::env::current_dir()?;
+        Self::get_in(&repo, git_ref)
+    }
+
+    /// Check out a git ref into an ephemeral worktree in the repository
+    /// at `repo`, in normal (named branch) mode.
+    pub fn get_in(repo: &std::path::Path, git_ref: &str) -> Result<GitDbMut, Error> {
+        ensure_branch_exists(repo, git_ref)?;
         Ok(GitDbMut {
-            worktree: worktree::Worktree::new(git_ref)?,
+            worktree: worktree::Worktree::new_in(repo, git_ref)?,
         })
     }
 
@@ -120,13 +134,13 @@ fn read_dir(path: &std::path::Path) -> Result<Directory, Error> {
     Ok(contents)
 }
 
-fn create_orphan_branch(branch: &str) -> Result<(), Error> {
+fn create_orphan_branch(repo: &std::path::Path, branch: &str) -> Result<(), Error> {
     // FIXME: This code currently relies on a valid HEAD ref :-(
-    if !crate::git::git_branch_exists("HEAD")? {
+    if !crate::git::git_branch_exists_in(repo, "HEAD")? {
         return Err(Error::NoHead);
     }
 
-    let worktree = worktree::Worktree::new_detached("HEAD")?;
+    let worktree = worktree::Worktree::new_detached_in(repo, "HEAD")?;
 
     // Create a new empty orphan branch in the worktree.
     let result = std::process::Command::new("git")
@@ -175,15 +189,20 @@ fn create_orphan_branch(branch: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn ensure_branch_exists(branch: &str) -> Result<(), Error> {
+fn ensure_branch_exists(repo: &std::path::Path, branch: &str) -> Result<(), Error> {
     // Check for a local branch with the specified name.
-    if crate::git::git_branch_exists(&format!("refs/heads/{branch}"))? {
+    let result = std::process::Command::new("git")
+        .args(["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")])
+        .current_dir(repo)
+        .output()?;
+    if result.status.success() {
         return Ok(());
     }
 
     // Check for *any* branch with the specified name, even remote.
     let result = std::process::Command::new("git")
         .args(["show-ref", branch])
+        .current_dir(repo)
         .output()?;
     match result.status.success() {
         true => {
@@ -201,6 +220,7 @@ fn ensure_branch_exists(branch: &str) -> Result<(), Error> {
 
             let result = std::process::Command::new("git")
                 .args(["branch", branch, remote_branch])
+                .current_dir(repo)
                 .output()?;
             if !result.status.success() {
                 return Err(Error::Git {
@@ -211,7 +231,7 @@ fn ensure_branch_exists(branch: &str) -> Result<(), Error> {
         }
         false => {
             // No remote has this branch, make an empty one locally now.
-            create_orphan_branch(branch)?;
+            create_orphan_branch(repo, branch)?;
         }
     }
 
@@ -241,7 +261,8 @@ mod tests {
         let rnd: u128 = rand::random();
         let mut branch = std::string::String::from("entomologist-test-branch-");
         branch.push_str(&format!("{:032x}", rnd));
-        create_orphan_branch(&branch).unwrap();
+        let cwd = std::env::current_dir().unwrap();
+        create_orphan_branch(&cwd, &branch).unwrap();
         assert_eq!(crate::git::git_branch_exists(&branch).unwrap(), true);
         git_remove_branch(&branch).unwrap();
     }

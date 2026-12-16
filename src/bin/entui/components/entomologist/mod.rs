@@ -1,6 +1,8 @@
 pub mod ui;
 
 use core::cell::RefCell;
+use entomologist::git::BranchLocation;
+use entomologist::repo::Repo;
 use entomologist::{
     IssuesMut,
     comment::Comment,
@@ -15,7 +17,205 @@ use crossterm::event::{KeyCode, KeyEvent};
 use strum::IntoEnumIterator;
 
 // TODO: maybe have this return a entomologist widget event or something
-use crate::event::AppEvent;
+use crate::event::UiEvent;
+
+/// The branch entui uses for a single repository's issues when no branch is
+/// named for it, matching `ent`'s default.
+pub const DEFAULT_ISSUES_BRANCH: &str = "entomologist-data";
+
+/// The git remote `entui` syncs the current-directory repo with, matching
+/// `ent sync`'s default.
+const DEFAULT_REMOTE: &str = "origin";
+
+/// Which repository a tab reads and writes.
+///
+/// These two cases are deliberately kept apart, mirroring `Target` in
+/// `src/bin/ent/main.rs`, because they differ in one important way: opening
+/// the issue branch of `RepoTarget::Cwd` auto-creates the branch when it
+/// doesn't exist (the long-standing behavior of ent and entui in a single
+/// repo), while opening the issue branch of `RepoTarget::Repo` only ever
+/// reads a branch that is already there.  A tab the user merely wanted to
+/// *look at* must never end up with a new branch committed into it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepoTarget {
+    /// The repository in the process's current working directory.
+    Cwd,
+    /// One repository the `--discover` scan found.
+    Repo(Repo),
+}
+
+impl RepoTarget {
+    pub fn name(&self) -> &str {
+        match self {
+            // The single-repo (no-scan) view has no tab bar, so it needs no
+            // label.
+            RepoTarget::Cwd => "",
+            RepoTarget::Repo(repo) => &repo.name,
+        }
+    }
+
+    /// The branch holding this repo's issues.
+    pub fn branch(&self) -> &str {
+        match self {
+            RepoTarget::Cwd => DEFAULT_ISSUES_BRANCH,
+            RepoTarget::Repo(repo) => &repo.branch,
+        }
+    }
+
+    /// The remote to sync this repo with.
+    pub fn remote(&self) -> &str {
+        match self {
+            RepoTarget::Cwd => DEFAULT_REMOTE,
+            RepoTarget::Repo(repo) => &repo.remote,
+        }
+    }
+
+    /// Open this repo's issue branch read-only.
+    pub fn open(&self) -> Result<entomologist::Issues, Error> {
+        match self {
+            RepoTarget::Cwd => Ok(entomologist::Issues::new_from_git(self.branch())?),
+            RepoTarget::Repo(repo) => {
+                Ok(entomologist::Issues::new_from_git_in(&repo.path, &repo.branch)?)
+            }
+        }
+    }
+
+    /// Open this repo's issue branch read-write.
+    pub fn open_mut(&self) -> Result<IssuesMut, Error> {
+        match self {
+            RepoTarget::Cwd => Ok(IssuesMut::new_from_git(self.branch())?),
+            RepoTarget::Repo(repo) => Ok(IssuesMut::new_from_git_in(&repo.path, &repo.branch)?),
+        }
+    }
+
+    /// Does this repo have an issue database we can read, without creating
+    /// one?
+    ///
+    /// Both `open()` and `open_mut()` run `gitdb::ensure_branch_exists()`,
+    /// which commits a fresh orphan branch into any repo that lacks one, so a
+    /// discovered repo is probed here before either of them is called.  A path
+    /// that is no longer a git repo (or is a git repo with no commits) probes
+    /// as `Missing` and so is reported as having no issue database.
+    ///
+    /// The cwd repo is never probed: auto-creating its issue branch is what
+    /// entui has always done in a single repository.
+    pub fn has_database(&self) -> Result<bool, Error> {
+        Ok(match self {
+            RepoTarget::Cwd => true,
+            RepoTarget::Repo(repo) => matches!(
+                entomologist::git::repo_has_issue_branch(&repo.path, &repo.branch, &repo.remote)?,
+                BranchLocation::Local | BranchLocation::Remote,
+            ),
+        })
+    }
+}
+
+/// Open a tab's view, or say why it can't be opened.
+///
+/// A repo with no issue database, a repo whose path stopped being a git
+/// repo, and a repo whose issues fail to deserialize all end up here as
+/// `Unavailable` rather than as a panic: one bad repo out of N must not
+/// take the whole TUI down.
+pub fn load_overview(target: &RepoTarget) -> TabView {
+    match target.has_database() {
+        // Opening the database would auto-create the issue branch in a repo
+        // the user only wanted to look at, so don't open it and don't touch
+        // the repo at all.
+        Ok(false) => TabView::Unavailable(String::from("no issue database")),
+        Err(e) => TabView::Unavailable(format!("failed to probe issue database: {e}")),
+        Ok(true) => match OverviewWidget::new_in(target) {
+            Ok(widget) => TabView::Overview(widget),
+            Err(e) => TabView::Unavailable(format!("failed to open issue database: {e}")),
+        },
+    }
+}
+
+/// Re-read one issue from `target`, so a detail view shows committed data
+/// rather than what some widget loaded earlier.
+///
+/// If the issue is gone - deleted in another repo, or by another process -
+/// the tab falls back to its issue list, which is where the user needs to be
+/// to see that.  Anything else that goes wrong is a message inside the tab.
+pub fn reloaded_detail(target: &RepoTarget, id: &str) -> TabView {
+    let issues = match target.open() {
+        Ok(issues) => issues,
+        Err(e) => return TabView::Unavailable(format!("failed to open issue database: {e}")),
+    };
+    let Some(issue) = issues.get_issue(id) else {
+        return load_overview(target);
+    };
+    let entry = Entry::new_from_id_issue(&issue.id.clone(), issue);
+    match IssueDetailWidget::new_in(target, entry) {
+        Ok(widget) => TabView::IssueDetail(widget),
+        Err(e) => TabView::Unavailable(format!("failed to open issue database: {e}")),
+    }
+}
+
+/// The body of a tab: either a view of the repo's issues, or the reason
+/// this tab has none.
+#[derive(Debug)]
+pub enum TabView {
+    Overview(OverviewWidget),
+    IssueDetail(IssueDetailWidget),
+    Unavailable(String),
+}
+
+impl TabView {
+    /// Can this tab be mutated?  A tab with no issue database has no issues
+    /// to change, and opening one on the way to a mutation would create the
+    /// branch we went out of our way not to create.
+    pub fn is_mutable(&self) -> bool {
+        !matches!(self, TabView::Unavailable(_))
+    }
+
+    /// Reload this tab's body from its repo, keeping the selected issue and
+    /// the scroll position where they were.
+    pub fn refresh(&mut self, target: &RepoTarget) {
+        match self {
+            TabView::Overview(widget) => {
+                let selected = widget.get_selected();
+                let offset = widget.get_list_offset();
+                *self = match OverviewWidget::new_in(target) {
+                    Ok(inner) => {
+                        if let Some(selected) = selected {
+                            inner.select_issue_by_id(&selected.id);
+                            inner.set_list_offset(offset);
+                        }
+                        TabView::Overview(inner)
+                    }
+                    Err(e) => TabView::Unavailable(format!("failed to open issue database: {e}")),
+                };
+            }
+            TabView::IssueDetail(widget) => {
+                let id = widget.get_issue().id;
+                *self = reloaded_detail(target, &id);
+            }
+            // Nothing to reload: this tab never opened its repo, and
+            // refreshing must not be the thing that creates a branch.
+            TabView::Unavailable(_) => (),
+        }
+    }
+
+    /// The issue this tab's keys would act on.
+    pub fn selected_issue(&self) -> Option<Entry> {
+        match self {
+            TabView::Overview(widget) => widget.get_selected(),
+            TabView::IssueDetail(widget) => Some(widget.get_issue()),
+            TabView::Unavailable(_) => None,
+        }
+    }
+
+    pub fn handle_key_events(
+        &mut self,
+        key_event: KeyEvent,
+    ) -> color_eyre::Result<Option<UiEvent>> {
+        match self {
+            TabView::Overview(widget) => widget.handle_key_events(key_event),
+            TabView::IssueDetail(widget) => widget.handle_key_events(key_event),
+            TabView::Unavailable(_) => Ok(None),
+        }
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -33,7 +233,10 @@ pub enum Error {
     EntIssueError(#[from] entomologist::issue::IssueError),
 }
 
-#[derive(Debug, Clone)]
+/// A snapshot of an Issue, as shown in a list item, a preview, or an event.
+///
+/// `PartialEq` is here so the tests can name the issue an event referred to.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     title: String,
     pub id: IssueHandle,
@@ -54,18 +257,6 @@ impl Entry {
             description: issue.description.clone(),
         }
     }
-
-    // TODO: move this to the ent manager
-    pub fn write_issue_to_db(&self) -> Result<(), Error> {
-        let git_ref = "entomologist-data";
-        let mut issues = IssuesMut::new_from_git(git_ref)?;
-
-        // TODO: for now only update state
-        if let Some(issue) = issues.get_issue_mut(&self.id) {
-            issue.set_state(self.state)?;
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug)]
@@ -73,14 +264,14 @@ pub struct TextEntryPopup<'a> {
     pub title: String,
     pub placeholder_text: String,
     pub textarea: RefCell<TextArea<'a>>,
-    pub make_done_event: fn(String) -> crate::event::AppEvent,
+    pub make_done_event: fn(String) -> crate::event::UiEvent,
 }
 
 impl TextEntryPopup<'_> {
     pub fn new(
         title: &str,
         placeholder_text: &str,
-        make_done_event: fn(String) -> crate::event::AppEvent,
+        make_done_event: fn(String) -> crate::event::UiEvent,
     ) -> Self {
         Self {
             title: String::from(title),
@@ -105,7 +296,7 @@ impl TextEntryPopup<'_> {
     pub fn handle_key_events(
         &mut self,
         key_event: KeyEvent,
-    ) -> color_eyre::Result<Option<AppEvent>> {
+    ) -> color_eyre::Result<Option<UiEvent>> {
         match key_event.code {
             KeyCode::Enter => {
                 let text = self.get_input_string();
@@ -155,7 +346,7 @@ impl StateSelectorWidget {
     pub fn handle_key_events(
         &mut self,
         key_event: KeyEvent,
-    ) -> color_eyre::Result<Option<AppEvent>> {
+    ) -> color_eyre::Result<Option<UiEvent>> {
         match key_event.code {
             KeyCode::Down | KeyCode::Char('j') => {
                 self.scroll_up();
@@ -165,7 +356,7 @@ impl StateSelectorWidget {
                 self.scroll_down();
                 Ok(None)
             }
-            KeyCode::Enter => Ok(Some(AppEvent::SetState(self.get_selected()))),
+            KeyCode::Enter => Ok(Some(UiEvent::SetState(self.get_selected()))),
             _ => Ok(None),
         }
     }
@@ -227,9 +418,8 @@ pub struct OverviewWidget {
 }
 
 impl OverviewWidget {
-    pub fn new() -> Result<Self, Error> {
-        let git_ref = "entomologist-data";
-        let issues = entomologist::Issues::new_from_git(git_ref)?;
+    pub fn new_in(target: &RepoTarget) -> Result<Self, Error> {
+        let issues = target.open()?;
 
         // Vec of Issue, with only InProgress, Backlog, and New Issues
         // included, sorted by creation_time.
@@ -271,6 +461,16 @@ impl OverviewWidget {
             list_state: RefCell::new(ListState::default()),
             selected_issue: RefCell::new(None),
         })
+    }
+
+    /// How many Issues this widget has loaded, ignoring State headings.
+    /// A tab that has not been refreshed since the database changed still
+    /// reports the old count.
+    pub fn issue_count(&self) -> usize {
+        self.list_items
+            .iter()
+            .filter(|item| matches!(item, IssueListItem::Issue(_)))
+            .count()
     }
 
     pub fn get_list_offset(&self) -> usize {
@@ -333,11 +533,11 @@ impl OverviewWidget {
     pub fn handle_key_events(
         &mut self,
         key_event: KeyEvent,
-    ) -> color_eyre::Result<Option<AppEvent>> {
+    ) -> color_eyre::Result<Option<UiEvent>> {
         match key_event.code {
             KeyCode::Enter => {
                 if let Some(issue) = self.get_selected() {
-                    Ok(Some(AppEvent::View(issue)))
+                    Ok(Some(UiEvent::View(issue)))
                 } else {
                     Ok(None)
                 }
@@ -350,18 +550,18 @@ impl OverviewWidget {
                 self.select_previous();
                 Ok(None)
             }
-            KeyCode::Char('q') => Ok(Some(AppEvent::Quit)),
-            KeyCode::Char('n') => Ok(Some(AppEvent::NewIssue)),
+            KeyCode::Char('q') => Ok(Some(UiEvent::Quit)),
+            KeyCode::Char('n') => Ok(Some(UiEvent::NewIssue)),
             KeyCode::Char('c') => {
                 if let Some(issue) = self.get_selected() {
-                    Ok(Some(AppEvent::AddComment(issue.id)))
+                    Ok(Some(UiEvent::AddComment(issue.id)))
                 } else {
                     Ok(None)
                 }
             }
             KeyCode::Char('e') => {
                 if let Some(event) = self.get_selected() {
-                    Ok(Some(AppEvent::EditDescription(event.id)))
+                    Ok(Some(UiEvent::EditDescription(event.id)))
                 } else {
                     Ok(None)
                 }
@@ -401,9 +601,8 @@ pub struct CommentsList {
 }
 
 impl CommentsList {
-    pub fn new(entry: Entry) -> Result<Self, Error> {
-        let git_ref = "entomologist-data";
-        let issues = entomologist::Issues::new_from_git(git_ref)?;
+    pub fn new_in(target: &RepoTarget, entry: Entry) -> Result<Self, Error> {
+        let issues = target.open()?;
 
         if let Some(issue) = issues.get_issue(&entry.id) {
             let comments = issue.get_comments();
@@ -433,8 +632,8 @@ pub struct IssueDetailWidget {
 }
 
 impl IssueDetailWidget {
-    pub fn new(issue: Entry) -> Result<Self, Error> {
-        let comments = CommentsList::new(issue.clone())?;
+    pub fn new_in(target: &RepoTarget, issue: Entry) -> Result<Self, Error> {
+        let comments = CommentsList::new_in(target, issue.clone())?;
         Ok(Self { issue, comments })
     }
     pub fn scroll_up(&self) {
@@ -449,7 +648,7 @@ impl IssueDetailWidget {
     pub fn handle_key_events(
         &mut self,
         key_event: KeyEvent,
-    ) -> color_eyre::Result<Option<AppEvent>> {
+    ) -> color_eyre::Result<Option<UiEvent>> {
         match key_event.code {
             KeyCode::Down | KeyCode::Char('j') => {
                 self.scroll_up();
@@ -459,36 +658,35 @@ impl IssueDetailWidget {
                 self.scroll_down();
                 Ok(None)
             }
-            KeyCode::Char('c') => Ok(Some(AppEvent::AddComment(self.issue.id.clone()))),
-            KeyCode::Char('e') => Ok(Some(AppEvent::EditDescription(self.issue.id.clone()))),
-            KeyCode::Char('q') => Ok(Some(AppEvent::Quit)),
+            KeyCode::Char('c') => Ok(Some(UiEvent::AddComment(self.issue.id.clone()))),
+            KeyCode::Char('e') => Ok(Some(UiEvent::EditDescription(self.issue.id.clone()))),
+            KeyCode::Char('q') => Ok(Some(UiEvent::Quit)),
             _ => Ok(None),
         }
     }
 }
 
-#[derive(Debug)]
-pub struct EntManager {
-    remote: String,
-    git_ref: String,
-}
+/// The database mutations that entui's keys trigger.
+///
+/// It holds no per-repo state: every operation names the `RepoTarget` it
+/// applies to, because with several repositories on screen a key mutates only
+/// the repo of the tab it was pressed in.
+#[derive(Debug, Default)]
+pub struct EntManager {}
 
 impl EntManager {
-    pub fn new(remote: &str, git_ref: &str) -> Self {
-        Self {
-            remote: String::from(remote),
-            git_ref: String::from(git_ref),
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    pub fn sync(&self) -> Result<(), Error> {
-        let issues = IssuesMut::new_from_git(&self.git_ref)?;
-        entomologist::git::sync(issues.path(), &self.remote, &self.git_ref)?;
+    pub fn sync(&self, target: &RepoTarget) -> Result<(), Error> {
+        let issues = target.open_mut()?;
+        entomologist::git::sync(issues.path(), target.remote(), target.branch())?;
         Ok(())
     }
 
-    pub fn create_issue(&self) -> Result<(), Error> {
-        let issues = IssuesMut::new_from_git(&self.git_ref)?;
+    pub fn create_issue(&self, target: &RepoTarget) -> Result<(), Error> {
+        let issues = target.open_mut()?;
         match entomologist::issue::Issue::new(issues.path(), &None) {
             Ok(_issue) => (),
             Err(entomologist::IssueError::EmptyDescription) => (), // user changed their mind, no new issue
@@ -497,8 +695,8 @@ impl EntManager {
         Ok(())
     }
 
-    pub fn add_comment(&self, issue_id: &IssueHandle) -> Result<(), Error> {
-        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
+    pub fn add_comment(&self, target: &RepoTarget, issue_id: &IssueHandle) -> Result<(), Error> {
+        let mut issues = target.open_mut()?;
         if let Some(issue) = issues.get_issue_mut(issue_id) {
             issue.add_comment(&None)?;
             Ok(())
@@ -507,11 +705,16 @@ impl EntManager {
         }
     }
 
-    pub fn add_tag(&self, issue_id: &IssueHandle, tag: &str) -> Result<(), Error> {
+    pub fn add_tag(
+        &self,
+        target: &RepoTarget,
+        issue_id: &IssueHandle,
+        tag: &str,
+    ) -> Result<(), Error> {
         if tag.is_empty() {
             return Err(Error::InvalidTag);
         }
-        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
+        let mut issues = target.open_mut()?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);
         };
@@ -523,8 +726,13 @@ impl EntManager {
         Ok(())
     }
 
-    pub fn set_state(&self, issue_id: &IssueHandle, new_state: State) -> Result<(), Error> {
-        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
+    pub fn set_state(
+        &self,
+        target: &RepoTarget,
+        issue_id: &IssueHandle,
+        new_state: State,
+    ) -> Result<(), Error> {
+        let mut issues = target.open_mut()?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);
         };
@@ -532,8 +740,13 @@ impl EntManager {
         Ok(())
     }
 
-    pub fn assign(&self, issue_id: &IssueHandle, assignee: Option<&str>) -> Result<(), Error> {
-        let mut issues = IssuesMut::new_from_git(&self.git_ref)?;
+    pub fn assign(
+        &self,
+        target: &RepoTarget,
+        issue_id: &IssueHandle,
+        assignee: Option<&str>,
+    ) -> Result<(), Error> {
+        let mut issues = target.open_mut()?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);
         };
@@ -541,8 +754,8 @@ impl EntManager {
         Ok(())
     }
 
-    pub fn edit_issue(&self, issue_id: &IssueHandle) -> Result<(), Error> {
-        let mut issues = entomologist::IssuesMut::new_from_git(&self.git_ref)?;
+    pub fn edit_issue(&self, target: &RepoTarget, issue_id: &IssueHandle) -> Result<(), Error> {
+        let mut issues = target.open_mut()?;
         let Some(issue) = issues.get_issue_mut(issue_id) else {
             return Err(Error::InvalidIssue);
         };

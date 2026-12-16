@@ -70,6 +70,70 @@ a way that git can't merge automatically.  In this case, check out the
 and run `ent sync` again.
 
 
+# Multiple repositories
+
+By default `ent` and `entui` work on the one repository you are standing
+in.  To work across several at once, point them at a directory and let them
+discover the repositories inside it — there is no manifest or list file to
+maintain.  Pass `--discover`.
+
+```bash
+$ cd ~/projects
+$ ent --discover list                              # every repo, one block each
+$ ent --discover -r firmware new "spin up the test bench"
+$ entui --discover                                 # one tab per repo
+```
+
+`--discover` walks the directory you run it in, and every git repository
+underneath it that has an `entomologist-data` branch becomes a repository to
+work on — sorted by path, so the same tree gives the same order every time.
+Repositories that share one git repository count once: a linked worktree folds
+into the checkout it was added from.  A repository with no issue branch is not
+offered, and the scan creates nothing anywhere — it looks, and reports.  The
+walk has no depth limit and no ignore list, so the directory you start it in is
+exactly the tree that gets read; it does stop at every repository, so a
+submodule or vendored checkout buried inside one never surfaces on its own.
+`ent --discover` scans quietly; `entui --discover` prints where the walk has got
+to on stderr before taking over the screen, and ends with a one-line summary.
+
+`--discover` takes no directory argument: it scans the current directory, so
+scanning somewhere else means running the command from there.
+
+Within a discovery, reads search the repositories in path order and writes
+target exactly one.  A command that only reads (`show`, or `state` / `assign` /
+`tag` / `done-time` / `depend` with no new value) finds the issue across the
+repositories, and refuses to guess if two of them carry the same issue id — pass
+`--repo` to pick one.  Any command that writes requires `--repo`, unless the scan
+found a single repository.  `sync` visits every repository, or just the one named
+by `--repo`.  Because the scan only surfaces repositories that already have an
+issue database, a read never creates one; standing in a repo and running plain
+`ent` (no `--discover`) still creates its `entomologist-data` branch on first
+use, as it always has.
+
+Opening a repository does not contact its remote — it reads whatever is already
+local, so a repository whose issue branch lives only on a remote shows as of
+your last `git fetch` or `ent sync`.  Run `ent --discover sync` to bring every
+discovered repository up to date.
+
+`--repo` selects one of the discovered repositories, so it requires
+`--discover`, and `--discover` cannot be combined with `--issues-branch`, since
+each discovered repository uses its own default issue branch.  Both are mode
+selectors and go *before* the subcommand — `ent --discover -r firmware list`,
+never `ent list --discover` — because a flag written after the subcommand is one
+of *its* arguments, and `list` has no `--repo` of its own.
+
+In `entui`, `--discover` gives one tab per discovered repository — and the tab
+bar is shown even when the scan found exactly one, so the tabs are labelled and
+`Tab` / `Shift-Tab` cycle them and `1`..`9` jump to one.  Every other keystroke
+acts on the highlighted repository only, including `Ctrl-S`, which syncs just
+that repository.  There is nothing to append to a scan, so no key grows the set:
+the repositories are simply what the scan found.
+
+Launched without `--discover`, `entui` looks exactly as it always has — one view
+of the repository you are standing in, no tab bar.  If the directory it was
+launched in is not a git repository at all, there is no repository to show, so it
+says so and points you at `--discover`.
+
 # Git storage
 
 Issues are stored in a normal orphan branch in a git repo, next to but

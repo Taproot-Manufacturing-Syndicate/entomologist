@@ -4,8 +4,10 @@
 
 use std::str::FromStr;
 
+pub mod discover;
 pub mod git;
 pub mod gitdb;
+pub mod repo;
 
 pub mod comment;
 pub use comment::Comment;

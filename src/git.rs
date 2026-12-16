@@ -119,6 +119,17 @@ pub fn git_branch_exists(branch: &str) -> Result<bool, GitError> {
     Ok(result.status.success())
 }
 
+/// Repo-scoped companion to [`git_branch_exists`].  Resolves `branch` in the
+/// repository at `repo` rather than the process CWD.  Use this everywhere a
+/// specific repository has been named by the caller.
+pub fn git_branch_exists_in(repo: &std::path::Path, branch: &str) -> Result<bool, GitError> {
+    let result = std::process::Command::new("git")
+        .args(["rev-parse", branch])
+        .current_dir(repo)
+        .output()?;
+    Ok(result.status.success())
+}
+
 pub fn worktree_is_dirty(path: &std::path::Path) -> Result<bool, GitError> {
     // `git status --porcelain` prints a terse list of files added or
     // modified (both staged and not), and new untracked files.  So if
@@ -277,8 +288,8 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
     // * `git log -p` shows diff
     // * `git log --numstat` shows machine-readable diffstat
 
-    let have_local_branch = git_branch_exists(branch)?;
-    let have_remote_branch = git_branch_exists(&format!("{remote}/{branch}"))?;
+    let have_local_branch = git_branch_exists_in(dir, branch)?;
+    let have_remote_branch = git_branch_exists_in(dir, &format!("{remote}/{branch}"))?;
 
     match (have_local_branch, have_remote_branch) {
         (true, true) => {
@@ -427,6 +438,48 @@ pub fn git_log_oldest_author_timestamp(
         .with_timezone(&chrono::Local);
 
     Ok((String::from(author_str), timestamp))
+}
+
+/// Where a branch was found in a repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BranchLocation {
+    /// Branch exists as a local ref (`refs/heads/<branch>`).
+    Local,
+    /// Branch exists only on a remote (e.g. `refs/remotes/origin/<branch>`).
+    Remote,
+    /// Branch does not exist at all.
+    Missing,
+}
+
+/// Probe whether `branch` exists in the repository at `repo`, without
+/// creating anything.  The remote-tracking ref is looked up under the named
+/// `remote` (e.g. `refs/remotes/upstream/<branch>`) rather than a hard-coded
+/// `origin`, so a repository that syncs its issue branch with some other remote
+/// is reported correctly.  Returns the location of the branch.
+pub fn repo_has_issue_branch(
+    repo: &std::path::Path,
+    branch: &str,
+    remote: &str,
+) -> Result<BranchLocation, GitError> {
+    // Check local
+    let result = std::process::Command::new("git")
+        .args(["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")])
+        .current_dir(repo)
+        .output()?;
+    if result.status.success() {
+        return Ok(BranchLocation::Local);
+    }
+
+    // Check the named remote
+    let result = std::process::Command::new("git")
+        .args(["show-ref", "--verify", "--quiet", &format!("refs/remotes/{remote}/{branch}")])
+        .current_dir(repo)
+        .output()?;
+    if result.status.success() {
+        return Ok(BranchLocation::Remote);
+    }
+
+    Ok(BranchLocation::Missing)
 }
 
 #[cfg(test)]
