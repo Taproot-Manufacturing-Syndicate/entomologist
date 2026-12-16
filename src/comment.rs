@@ -139,7 +139,7 @@ impl Comment {
 
         let author_filename = comment.author_filename();
         let mut author_file = std::fs::File::create(&author_filename)?;
-        write!(author_file, "{}", &comment.author)?;
+        write!(author_file, "{}", comment.author)?;
 
         let creation_time_filename = comment.creation_time_filename();
         let mut creation_time_file = std::fs::File::create(&creation_time_filename)?;
@@ -230,8 +230,8 @@ impl Comment {
             .spawn()?
             .wait_with_output()?;
         if !result.status.success() {
-            println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-            println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+            println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+            println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
             return Err(CommentError::EditorError);
         }
 

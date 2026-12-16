@@ -54,8 +54,8 @@ impl Worktree {
             .args(["worktree", "add", &path.path().to_string_lossy(), branch])
             .output()?;
         if !result.status.success() {
-            println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-            println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+            println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+            println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
             return Err(GitError::Oops);
         }
         Ok(Self { path })
@@ -73,8 +73,8 @@ impl Worktree {
             ])
             .output()?;
         if !result.status.success() {
-            println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-            println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+            println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+            println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
             return Err(GitError::Oops);
         }
         Ok(Self { path })
@@ -93,8 +93,8 @@ pub fn checkout_branch_in_worktree(
         .args(["worktree", "add", &worktree_dir.to_string_lossy(), branch])
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
     Ok(())
@@ -105,8 +105,8 @@ pub fn git_worktree_prune() -> Result<(), GitError> {
         .args(["worktree", "prune"])
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
     Ok(())
@@ -150,8 +150,8 @@ pub fn add(file: &std::path::Path) -> Result<(), GitError> {
         )
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
     Ok(())
@@ -166,8 +166,8 @@ pub fn restore_file(file: &std::path::Path) -> Result<(), GitError> {
         )
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
     Ok(())
@@ -179,8 +179,8 @@ pub fn commit(dir: &std::path::Path, msg: &str) -> Result<(), GitError> {
         .current_dir(dir)
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
     Ok(())
@@ -201,8 +201,8 @@ pub fn git_commit_file(file: &std::path::Path) -> Result<(), GitError> {
         .current_dir(&git_dir)
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
 
@@ -224,8 +224,8 @@ pub fn git_commit_file(file: &std::path::Path) -> Result<(), GitError> {
         .current_dir(&git_dir)
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
 
@@ -252,8 +252,8 @@ pub fn get_user_name_email(dir: &std::path::Path) -> Result<String, GitError> {
         .current_dir(dir)
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
     let user_name_string = String::from_utf8_lossy(&result.stdout);
@@ -264,8 +264,8 @@ pub fn get_user_name_email(dir: &std::path::Path) -> Result<String, GitError> {
         .current_dir(dir)
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
     let user_email_string = String::from_utf8_lossy(&result.stdout);
@@ -307,7 +307,7 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
                 .output()?;
             if result.status.success() && !result.stdout.is_empty() {
                 println!("Changes fetched from remote {remote}:");
-                println!("{}", &String::from_utf8_lossy(&result.stdout));
+                println!("{}", String::from_utf8_lossy(&result.stdout));
                 println!();
             }
             // Show what we are about to push to the remote.
@@ -323,7 +323,7 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
                 .output()?;
             if result.status.success() && !result.stdout.is_empty() {
                 println!("Changes to push to remote {remote}:");
-                println!("{}", &String::from_utf8_lossy(&result.stdout));
+                println!("{}", String::from_utf8_lossy(&result.stdout));
                 println!();
             }
         }
@@ -337,7 +337,7 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
                 .output()?;
             if result.status.success() && !result.stdout.is_empty() {
                 println!("Changes to push to remote {remote}:");
-                println!("{}", &String::from_utf8_lossy(&result.stdout));
+                println!("{}", String::from_utf8_lossy(&result.stdout));
                 println!();
             }
         }
@@ -356,7 +356,7 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
                 .output()?;
             if result.status.success() && !result.stdout.is_empty() {
                 println!("Changes fetched from remote {remote}:");
-                println!("{}", &String::from_utf8_lossy(&result.stdout));
+                println!("{}", String::from_utf8_lossy(&result.stdout));
                 println!();
             }
         }
@@ -377,9 +377,11 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
                 remote: String::from(remote),
                 branch: String::from(branch),
                 error: format!(
-                    "Merge error - failed to merge {remote}/{branch} into {branch}!  Help, a human needs to fix the mess in {branch:?}:\n{}{}",
-                    &format!("stdout: {}\n", &String::from_utf8_lossy(&result.stdout)),
-                    &format!("stderr: {}\n", &String::from_utf8_lossy(&result.stderr)),
+                    "Merge error - failed to merge {remote}/{branch} into {branch}!  Help, a human needs to fix the mess in {branch:?}:\n\
+                    stdout: {}\n\
+                    stderr: {}",
+                    String::from_utf8_lossy(&result.stdout),
+                    String::from_utf8_lossy(&result.stderr),
                 ),
             });
         }
@@ -392,8 +394,8 @@ pub fn sync(dir: &std::path::Path, remote: &str, branch: &str) -> Result<(), Git
         .output()?;
     if !result.status.success() {
         println!("Sync failed!  Push error!  Help, a human needs to fix the mess in {branch:?}",);
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
 
@@ -418,8 +420,8 @@ pub fn git_log_oldest_author_timestamp(
         .current_dir(&git_dir)
         .output()?;
     if !result.status.success() {
-        println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-        println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+        println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
         return Err(GitError::Oops);
     }
 
@@ -463,7 +465,12 @@ pub fn repo_has_issue_branch(
 ) -> Result<BranchLocation, GitError> {
     // Check local
     let result = std::process::Command::new("git")
-        .args(["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")])
+        .args([
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ])
         .current_dir(repo)
         .output()?;
     if result.status.success() {
@@ -472,7 +479,12 @@ pub fn repo_has_issue_branch(
 
     // Check the named remote
     let result = std::process::Command::new("git")
-        .args(["show-ref", "--verify", "--quiet", &format!("refs/remotes/{remote}/{branch}")])
+        .args([
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/remotes/{remote}/{branch}"),
+        ])
         .current_dir(repo)
         .output()?;
     if result.status.success() {

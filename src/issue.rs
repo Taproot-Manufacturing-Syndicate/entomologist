@@ -292,7 +292,7 @@ impl Issue {
 
         let author_filename = issue.author_filename();
         let mut author_file = std::fs::File::create(&author_filename)?;
-        write!(author_file, "{}", &issue.author)?;
+        write!(author_file, "{}", issue.author)?;
 
         let creation_time_filename = issue.creation_time_filename();
         let mut creation_time_file = std::fs::File::create(&creation_time_filename)?;
@@ -519,8 +519,8 @@ impl Issue {
             .spawn()?
             .wait_with_output()?;
         if !result.status.success() {
-            println!("stdout: {}", &String::from_utf8_lossy(&result.stdout));
-            println!("stderr: {}", &String::from_utf8_lossy(&result.stderr));
+            println!("stdout: {}", String::from_utf8_lossy(&result.stdout));
+            println!("stderr: {}", String::from_utf8_lossy(&result.stderr));
             return Err(IssueError::EditorError);
         }
         if !description_filename.exists() || description_filename.metadata()?.len() == 0 {
@@ -607,7 +607,7 @@ impl Issue {
             let comment = crate::comment::Comment::new_from_dir(&direntry.path())?;
             comments.push(comment);
         }
-        comments.sort_by(|a, b| a.creation_time.cmp(&b.creation_time));
+        comments.sort_by_key(|comment| comment.creation_time);
         Ok(())
     }
 
@@ -782,7 +782,7 @@ mod tests {
         let issues_mut = crate::IssuesMut::new_from_git("entomologist-data-test-0000").unwrap();
         let mut issue_dir = std::path::PathBuf::from(issues_mut.path());
         let uuid = "3943fc5c173fdf41c0a22251593cd476";
-        issue_dir.push(&uuid);
+        issue_dir.push(uuid);
         let issue = Issue::new_from_dir(&issue_dir).unwrap();
         let expected = Issue {
             id: String::from(uuid),
