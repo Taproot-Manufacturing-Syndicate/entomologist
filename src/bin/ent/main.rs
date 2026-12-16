@@ -527,7 +527,7 @@ fn run_command(args: &Args, target: &Target) -> anyhow::Result<()> {
                     return Err(e.into());
                 }
                 Ok(comment_id) => {
-                    println!("created new comment {} on issue {}", &comment_id, &issue_id);
+                    println!("created new comment {} on issue {}", comment_id, issue_id);
                 }
             }
         }
