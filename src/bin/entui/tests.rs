@@ -11,16 +11,17 @@ use std::path::{Path, PathBuf};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Color, Modifier};
 use ratatui::widgets::Widget;
 use tempfile::TempDir;
 
 use crate::app::{App, EmptyState, PopupState, Tab, ViewManager, is_git_repo};
 use crate::components::entomologist::{
-    Entry, IssueDetailWidget, RepoTarget, TabView, load_overview, reloaded_detail,
+    EntManager, Entry, Error as EntUiError, IssueDetailWidget, OverviewWidget, RepoTarget, TabView,
+    load_overview, reloaded_detail,
 };
 use crate::discover::Progress;
-use crate::event::{AppEvent, DbEvent};
+use crate::event::{AppEvent, DbEvent, UiEvent};
 use crate::plural;
 use entomologist::git::BranchLocation;
 
@@ -1023,6 +1024,1091 @@ fn opening_a_repo_without_a_probe_does_create_an_issue_branch() {
         empty.issue_branch(),
         BranchLocation::Local,
         "the library auto-creates the branch, so the probe must stay"
+    );
+}
+
+// --- dependency toggles ---------------------------------------------------
+
+// `EntManager::toggle_dependency` is the mutation half of the dependency
+// selector; the `d` mode that will call it, and the key that will produce the
+// event, belong to a later chunk, so these drive the façade directly the way
+// its siblings are driven - a temp repo, a `RepoTarget` naming it, and a fresh
+// read of the branch afterwards to see what actually got committed.
+
+/// The ids `id` lists as its dependencies, read straight off the branch rather
+/// than out of any widget's snapshot.
+///
+/// That distinction is the whole question these tests ask: the façade decides
+/// add-versus-remove from what the branch says, so the branch is what has to be
+/// compared against.
+fn dependencies_of(repo: &TestRepo, id: &str) -> Vec<String> {
+    let issues = entomologist::Issues::new_from_git_in(repo.path(), BRANCH).unwrap();
+    let issue = issues
+        .get_issue(id)
+        .unwrap_or_else(|| panic!("{id} is not on the issue branch"));
+    issue.dependencies.clone().unwrap_or_default()
+}
+
+/// Is `dep` recorded as a dependency of `id` in the library's own storage: one
+/// `dependencies/<dep-id>` entry inside the issue's directory?
+///
+/// This opens a *mutable* session, which a plain read has no need of, because a
+/// read-only `Issues` drops the worktree it loaded from before it even hands
+/// itself back - so `Issue::dir` is a dangling path there, and only `IssuesMut`
+/// keeps its worktree alive while the issues are being looked at.
+fn dependency_stored(repo: &TestRepo, id: &str, dep: &str) -> bool {
+    let issues = entomologist::IssuesMut::new_from_git_in(repo.path(), BRANCH).unwrap();
+    issues
+        .get_issue(id)
+        .unwrap_or_else(|| panic!("{id} is not on the issue branch"))
+        .dir
+        .join("dependencies")
+        .join(dep)
+        .exists()
+}
+
+/// Toggling an issue that is not yet a dependency adds it - in the anchor's
+/// list and in the anchor's storage, and not in the candidate's own list:
+/// a dependency points one way, and the toggle must not invent the reverse edge.
+#[test]
+fn toggling_a_dependency_adds_it() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let dep = repo.add_issue("the candidate dependency");
+    assert!(dependencies_of(&repo, &anchor).is_empty(), "nothing yet");
+
+    EntManager::new()
+        .toggle_dependency(&target_of(&repo), &anchor, &dep)
+        .unwrap();
+
+    assert_eq!(dependencies_of(&repo, &anchor), vec![dep.clone()]);
+    assert!(
+        dependency_stored(&repo, &anchor, &dep),
+        "committed as a dependencies/{dep} entry under the anchor's issue directory",
+    );
+    assert!(
+        dependencies_of(&repo, &dep).is_empty(),
+        "a dependency is not symmetric",
+    );
+}
+
+/// Toggling twice removes it again.
+///
+/// The load-bearing part is that the *second* call sees what the first
+/// committed: the same `EntManager`, the same `RepoTarget`, no refresh of any
+/// view in between - which is how the event loop calls it, and how it can
+/// therefore only be correct if the façade re-reads the anchor per operation.
+#[test]
+fn toggling_a_dependency_twice_removes_it() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let dep = repo.add_issue("the candidate dependency");
+    let manager = EntManager::new();
+    let target = target_of(&repo);
+
+    manager.toggle_dependency(&target, &anchor, &dep).unwrap();
+    assert_eq!(dependencies_of(&repo, &anchor), vec![dep.clone()]);
+
+    manager.toggle_dependency(&target, &anchor, &dep).unwrap();
+    assert!(
+        dependencies_of(&repo, &anchor).is_empty(),
+        "a second toggle is a removal, not a no-op",
+    );
+    assert!(
+        !dependency_stored(&repo, &anchor, &dep),
+        "and the removal is committed, not just in memory",
+    );
+}
+
+/// Repeated toggles keep alternating, and none of them errors.
+///
+/// This is what makes the library's two dependency errors unreachable in
+/// ordinary operation: `DepNotFound` cannot come out of a removal that was
+/// chosen because the entry was there, and the idempotent path of an add is
+/// never entered because an add is only chosen when it was not.  A façade that
+/// cached the state instead of re-reading it would fail here with one of those
+/// errors, or by stopping at "added" forever.
+#[test]
+fn repeated_toggles_alternate_and_never_error() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let dep = repo.add_issue("the candidate dependency");
+    let manager = EntManager::new();
+    let target = target_of(&repo);
+
+    for round in 1..=5 {
+        manager
+            .toggle_dependency(&target, &anchor, &dep)
+            .unwrap_or_else(|e| panic!("toggle {round} failed: {e}"));
+        let present = dependencies_of(&repo, &anchor).contains(&dep);
+        assert_eq!(
+            present,
+            round % 2 == 1,
+            "toggle {round} should have left the dependency {}",
+            if round % 2 == 1 { "on" } else { "off" },
+        );
+        assert_eq!(
+            dependency_stored(&repo, &anchor, &dep),
+            present,
+            "toggle {round}: the committed entry must agree with the list",
+        );
+    }
+}
+
+/// A toggle follows the branch, not the widget's view of it.
+///
+/// The dependency is taken away behind the façade's back - another process, or
+/// a tab whose view has since been reloaded - and the next toggle still adds it
+/// back rather than erroring with `DepNotFound` on the removal its stale
+/// snapshot would have chosen.  Deciding from a UI snapshot fails here.
+#[test]
+fn a_toggle_follows_the_committed_state_and_not_a_stale_view() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let dep = repo.add_issue("the candidate dependency");
+    let manager = EntManager::new();
+    let target = target_of(&repo);
+
+    manager.toggle_dependency(&target, &anchor, &dep).unwrap();
+
+    // Remove it outside the façade, the way another writer would.
+    {
+        let mut issues = entomologist::IssuesMut::new_from_git_in(repo.path(), BRANCH).unwrap();
+        issues
+            .get_issue_mut(&anchor)
+            .unwrap()
+            .remove_dependency(dep.clone())
+            .unwrap();
+    }
+    assert!(dependencies_of(&repo, &anchor).is_empty());
+
+    manager.toggle_dependency(&target, &anchor, &dep).unwrap();
+    assert_eq!(
+        dependencies_of(&repo, &anchor),
+        vec![dep.clone()],
+        "the toggle saw the branch, so it added rather than tried to remove",
+    );
+}
+
+/// Toggling an issue against itself - the cursor sitting on the anchor, which a
+/// UI in dependency mode can offer - is refused as an error rather than
+/// panicking, and refused without touching the anchor's real dependencies.
+#[test]
+fn toggling_an_issue_against_itself_is_refused() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let dep = repo.add_issue("a genuine dependency");
+    let manager = EntManager::new();
+    let target = target_of(&repo);
+    manager.toggle_dependency(&target, &anchor, &dep).unwrap();
+
+    let error = manager
+        .toggle_dependency(&target, &anchor, &anchor)
+        .unwrap_err();
+
+    assert!(
+        matches!(error, EntUiError::SelfDependency),
+        "a self-dependency is refused with its own error, got {error}",
+    );
+    assert_eq!(
+        dependencies_of(&repo, &anchor),
+        vec![dep.clone()],
+        "the refused toggle changed nothing",
+    );
+    assert!(
+        !dependency_stored(&repo, &anchor, &anchor),
+        "and it left no self-referential entry behind",
+    );
+}
+
+/// The half of the self-dependency guard the lib would have caught anyway:
+/// refusing it here is what keeps the rejected keystroke from costing a worktree
+/// and from reaching `Issue::add_dependency` at all.  Not separately observable
+/// through the public API, so what is pinned is the other half - an anchor that
+/// has no dependencies yet is refused all the same, with `SelfDependency` rather
+/// than the lib's `DepSelf` surfacing through the `?`.
+#[test]
+fn a_self_dependency_is_refused_before_anything_is_loaded() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+
+    let error = EntManager::new()
+        .toggle_dependency(&target_of(&repo), &anchor, &anchor)
+        .unwrap_err();
+
+    assert!(matches!(error, EntUiError::SelfDependency), "{error}");
+    assert!(dependencies_of(&repo, &anchor).is_empty());
+}
+
+/// A toggle naming an issue that is not on the branch - deleted elsewhere while
+/// the list still showed it - is an error like every other mutation's, so the
+/// event loop reports it instead of the TUI dying on a `None`.
+#[test]
+fn toggling_a_dependency_of_a_missing_issue_is_an_error() {
+    let repo = TestRepo::new();
+    let dep = repo.add_issue("the candidate dependency");
+
+    let missing = String::from("00000000000000000000000000000000");
+    let error = EntManager::new()
+        .toggle_dependency(&target_of(&repo), &missing, &dep)
+        .unwrap_err();
+
+    assert!(
+        matches!(error, EntUiError::InvalidIssue),
+        "a vanished anchor is the same error the other mutations give, got {error}",
+    );
+    assert!(dependencies_of(&repo, &dep).is_empty());
+}
+
+/// Both handles travel with the event, because a dependency names two issues
+/// and neither of them can be inferred from the selection: the selection is the
+/// candidate, while the change lands on the anchor.  The stamping is the only
+/// place a widget's event becomes an event-loop one, so that is where the pair
+/// has to survive.
+#[test]
+fn a_toggle_dependency_event_carries_both_handles_and_the_tab() {
+    let anchor = String::from("11111111111111111111111111111111");
+    let dep = String::from("22222222222222222222222222222222");
+
+    assert_eq!(
+        AppEvent::stamp(
+            1,
+            UiEvent::ToggleDependency {
+                issue: anchor.clone(),
+                dep: dep.clone(),
+            },
+        ),
+        AppEvent::Db(1, DbEvent::ToggleDependency { issue: anchor, dep },),
+    );
+}
+
+// --- the preview pane's dependency section --------------------------------
+//
+// The dependency data reaches the UI as the handles an `Issue` already carries,
+// so what these tests pin down is the naming of them in the preview: a handle
+// the list shows becomes a title, one it does not is still shown, and an issue
+// that depends on nothing says nothing about dependencies at all.
+
+/// The overview of `repo`'s issues with the cursor on `id`, as a widget the
+/// test can drive by hand.
+///
+/// Rendered on its own rather than through a `ViewManager` because the questions
+/// the dependency mode asks are about one widget's list: which handles that list
+/// holds, which rows it marks, what its preview says.  The keys a bare widget is
+/// fed are the widget's own - the tab, popup and mode-claim layers above it are
+/// driven through the whole `App` instead, where the whole stack can be seen.
+fn overview_of(repo: &TestRepo, id: &str) -> OverviewWidget {
+    let view = load_overview(&target_of(repo));
+    let TabView::Overview(widget) = view else {
+        panic!("a repo with issues loads an overview, got {view:?}")
+    };
+    widget.select_issue_by_id(id);
+    widget
+}
+
+/// Draw `widget` as the whole screen.
+///
+/// One `render` is not redundant: the cursor is a position on the list's state
+/// and the preview is drawn from the entry a render writes back, so a render is
+/// what turns "selected" into "previewed" - and what puts the mode's marks in the
+/// buffer for a test to read.
+fn render_widget(widget: &OverviewWidget, area: Rect) -> Buffer {
+    let mut buf = Buffer::empty(area);
+    widget.render(area, &mut buf);
+    buf
+}
+
+/// The overview of `repo`'s issues with `id` selected, rendered once, as the
+/// whole screen.
+fn render_overview_of(repo: &TestRepo, id: &str) -> Buffer {
+    render_widget(&overview_of(repo, id), area())
+}
+
+/// Put an issue into `state` the way `ent` does: a mutable session on the
+/// branch, and a commit behind it.
+///
+/// Committed rather than in memory, because the overview reads its list from the
+/// branch when it is built, and a state change only reaches that list once it is
+/// on the branch.
+fn set_issue_state(repo: &TestRepo, id: &str, state: entomologist::issue::State) {
+    let mut issues = entomologist::IssuesMut::new_from_git_in(repo.path(), BRANCH).unwrap();
+    issues
+        .get_issue_mut(id)
+        .unwrap_or_else(|| panic!("{id} is not on the issue branch"))
+        .set_state(state)
+        .unwrap();
+}
+
+/// A dependency on an issue the list is showing is named by that issue's title
+/// and state, not by the UUID the entry actually holds.
+///
+/// Naming it is the whole point of the section: a bare UUID is not something a
+/// user reading a preview can act on, and it is the only thing an `Issue` says
+/// about a dependency.
+#[test]
+fn the_preview_names_a_dependency_by_the_title_of_the_issue_it_names() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let dep = repo.add_issue("the library to be finished first");
+    EntManager::new()
+        .toggle_dependency(&target_of(&repo), &anchor, &dep)
+        .unwrap();
+
+    let text = all_text(&render_overview_of(&repo, &anchor));
+
+    assert!(
+        text.contains("DEPENDENCIES:"),
+        "an issue with a dependency says so:\n{text}"
+    );
+    assert!(
+        text.contains("- the library to be finished first (new)"),
+        "the dependency is named, with its state:\n{text}"
+    );
+}
+
+/// An issue that depends on nothing gets no dependency section at all - not an
+/// empty one, and not a stray header - so the absence of a section means the
+/// absence of dependencies and nothing else.
+#[test]
+fn the_preview_shows_no_dependency_section_for_an_issue_with_none() {
+    let repo = TestRepo::new();
+    let lonely = repo.add_issue("an issue that depends on nothing");
+
+    let text = all_text(&render_overview_of(&repo, &lonely));
+
+    assert!(
+        !text.contains("DEPENDENC"),
+        "no dependencies, so no mention of them:\n{text}"
+    );
+    assert!(
+        text.contains("DESCRIPTION:"),
+        "and the rest of the preview is the preview it always was:\n{text}"
+    );
+}
+
+/// A dependency the list cannot show - the state filter in `new_in` keeps the
+/// terminal states out of it, and a finished dependency is Done - is still
+/// shown, as the short form of its handle.
+///
+/// The two halves matter in order: the dependency is not dropped, because a
+/// preview that quietly omitted half of an issue's dependencies would lie about
+/// it; and it is not resolved to a title, because the only way to name it would
+/// be to read the database, and rendering must not do that.
+#[test]
+fn a_dependency_the_list_does_not_show_is_still_shown_by_its_short_handle() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let done = repo.add_issue("a dependency already finished");
+    let manager = EntManager::new();
+    let target = target_of(&repo);
+    manager.toggle_dependency(&target, &anchor, &done).unwrap();
+    set_issue_state(&repo, &done, entomologist::issue::State::Done);
+
+    let short: String = done.chars().take(8).collect();
+    let text = all_text(&render_overview_of(&repo, &anchor));
+
+    assert!(
+        text.contains(&format!("- {short} (not listed)")),
+        "the dependency is there, as the handle that could be named:\n{text}"
+    );
+    assert!(
+        !text.contains("a dependency already finished"),
+        "and no title is invented for it:\n{text}"
+    );
+}
+
+// --- dependency selection mode -------------------------------------------
+//
+// `d` puts the issue list into a mode where the cursor names a candidate
+// dependency of the issue it was on when the key was pressed, and `Enter` toggles
+// that instead of opening the issue.  What these tests pin down is the mode's own
+// behaviour: that it is announced, that the rows it marks are the anchor's
+// dependencies, that a toggle round-trip through the database leaves the mode and
+// the cursor where the user left them, and that one keystroke leaves exactly one
+// thing.  The widget-level helpers it drives with are `overview_of` and
+// `render_widget`, beside the preview tests above.
+
+/// A whole app on the one repository `repo`, so a keystroke can go down the same
+/// path the event loop takes it - including the refresh a mutation triggers,
+/// which is where state kept in a widget would be lost.  The caller keeps `repo`
+/// alive; the app's only tab reads from its directory.
+fn app_for(repo: &TestRepo) -> App<'static> {
+    app_of(&[repo])
+}
+
+/// Move the issue list's cursor onto `id`, standing in for the `j`/`k` walk that
+/// would get there: the same state the keys leave behind, without the test having
+/// to count rows.  (`j`/`k` in the mode are pinned on their own.)
+fn cursor_on(app: &mut App<'_>, id: &str) {
+    let active = app.view_manager.active_tab;
+    let TabView::Overview(widget) = &app.view_manager.tabs[active].view else {
+        panic!("the active tab shows an issue list");
+    };
+    widget.select_issue_by_id(id);
+}
+
+/// The toggle a keystroke asked for, as `(anchor, candidate)` - panicking with
+/// whatever else it asked for, including nothing at all.
+fn toggled(event: Option<UiEvent>) -> (String, String) {
+    match event {
+        Some(UiEvent::ToggleDependency { issue, dep }) => (issue, dep),
+        other => panic!("a dependency toggle was expected, got {other:?}"),
+    }
+}
+
+/// The whole of one keystroke, as `App::handle_key_events` drives it, plus what
+/// `App::run` does with the database mutation it produced: perform the mutation,
+/// then refresh the tab that asked for it.
+///
+/// Both halves matter for dependency mode.  `App::handle_key_events` backs the
+/// tab out of whatever produced an event before forwarding it, and the refresh
+/// replaces the widget wholesale, so a toggle driven any other way leaves the two
+/// things most likely to break it untested.
+fn press_and_apply(app: &mut App<'_>, code: KeyCode) -> Option<AppEvent> {
+    app.handle_key_events(key(code)).unwrap();
+    let event = app.view_manager.handle_key_events(key(code)).unwrap()?;
+    let AppEvent::Db(tab, DbEvent::ToggleDependency { issue, dep }) = event.clone() else {
+        panic!("a toggle was expected, got {event:?}");
+    };
+    let target = app
+        .view_manager
+        .writable_target(tab)
+        .expect("the tab that asked can be written to");
+    app.ent_manager
+        .toggle_dependency(&target, &issue, &dep)
+        .unwrap();
+    app.view_manager.refresh_active();
+    Some(event)
+}
+
+/// The rows inside the issue list's border, as `(buffer row, text)` - which is
+/// the list whether or not the mode is on, and its border says which.
+fn list_rows(buf: &Buffer) -> Vec<(u16, String)> {
+    let title = ["DEPENDENCY MODE", "ISSUES"]
+        .into_iter()
+        .find(|wanted| all_text(buf).contains(wanted))
+        .expect("the issue list is drawn under one of its two titles");
+    let (top, bottom) = block_rows(buf, title);
+    ((top + 1)..bottom).map(|y| (y, row(buf, y))).collect()
+}
+
+/// The issue list's rows as text, for an assertion's failure message.
+fn list_text(buf: &Buffer) -> String {
+    list_rows(buf)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect::<Vec<String>>()
+        .join("\n")
+}
+
+/// Is the list's row showing `title` the highlighted one?
+///
+/// Not `is_highlighted`, which looks for `REVERSED`: that is what the tab bar
+/// highlights a tab with, while the issue list highlights its cursor with a white
+/// background.
+fn is_highlighted_row(buf: &Buffer, title: &str) -> bool {
+    list_rows(buf).into_iter().any(|(y, text)| {
+        let Some(at) = text.find(title) else {
+            return false;
+        };
+        // `find` gives a byte offset; every cell of a title here is one column
+        // wide, as in `is_highlighted`.
+        let start = text[..at].chars().count() as u16;
+        let end = start + title.chars().count() as u16;
+        (start..end).all(|x| buf[(x, y)].bg == Color::White)
+    })
+}
+
+/// The dependency marker on the row showing `title`: `'+'` for a dependency of
+/// the anchor, `'*'` for the anchor itself, and `None` for a row the mode has
+/// left unmarked.
+///
+/// The marker is the first character inside the list's left border, so a title
+/// that happens to contain a `+` cannot be mistaken for one - and only the list's
+/// own rows are searched, so the same title as it appears in the preview, or in
+/// the border's "of <anchor>" label, cannot be either.
+fn marker_of(buf: &Buffer, title: &str) -> Option<char> {
+    list_rows(buf).into_iter().find_map(|(_, row)| {
+        // Both borders and the padding come off, so the row is its own content and
+        // a title can be matched at its end rather than somewhere in the middle of
+        // it - the buffer pads every row to the full width of the screen, so a
+        // row's real text is never what it literally ends with.
+        let content = row.trim().trim_matches('│').trim();
+        let marker = content.trim_start().chars().next()?;
+        if (marker == '+' || marker == '*') && content.ends_with(title) {
+            Some(marker)
+        } else {
+            None
+        }
+    })
+}
+
+/// An anchor, a dependency of it, and an unrelated issue, in that order of
+/// creation - so the list, newest first, shows them as three separate rows the
+/// mode can mark, or not, one at a time.
+fn anchor_with_one_dependency() -> (TestRepo, String, String, String) {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let dep = repo.add_issue("the library");
+    let other = repo.add_issue("unrelated work");
+    EntManager::new()
+        .toggle_dependency(&target_of(&repo), &anchor, &dep)
+        .unwrap();
+    (repo, anchor, dep, other)
+}
+
+/// `d` starts the mode, with the issue under the cursor as the anchor, and the
+/// list says so on its own border: a mode that changes what `Enter` does has to
+/// be visible before it is used, not discovered by pressing `Enter`.
+#[test]
+fn d_enters_dependency_mode_anchored_on_the_cursor_and_says_so() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+    assert!(!widget.in_dep_mode(), "the list starts out plain");
+
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+
+    assert!(widget.in_dep_mode(), "`d` opens the mode");
+    assert_eq!(
+        widget.dep_anchor().as_deref(),
+        Some(anchor.as_str()),
+        "the anchor is the issue the cursor was on",
+    );
+    let text = all_text(&render_widget(&widget, area()));
+    assert!(
+        text.contains("DEPENDENCY MODE (d to exit)"),
+        "the list's border names the mode and the way out of it:\n{text}",
+    );
+    assert!(
+        !text.contains("ISSUES"),
+        "the ordinary title gives way to the mode's:\n{text}",
+    );
+}
+
+/// `d` again closes it, and with it every mark and label the mode put on screen:
+/// a mark that outlived its mode would say something untrue about the issue under
+/// it, and `Enter` would quietly be opening issues again while the screen still
+/// looked like a dependency selector.
+#[test]
+fn d_again_exits_dependency_mode_and_takes_its_marks_with_it() {
+    let (repo, anchor, dep, _other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    assert_eq!(marker_of(&render_widget(&widget, area()), "the library"), Some('+'));
+
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+
+    assert!(!widget.in_dep_mode(), "`d` closes the mode it opened");
+    assert_eq!(widget.dep_anchor(), None, "and the anchor goes with it");
+    let buf = render_widget(&widget, area());
+    let text = all_text(&buf);
+    assert!(text.contains("ISSUES"), "the ordinary title is back:\n{text}");
+    assert!(
+        !text.contains("DEPENDENCY MODE"),
+        "and no trace of the mode is left:\n{text}",
+    );
+    assert_eq!(
+        marker_of(&buf, "the library"),
+        None,
+        "the real dependency is no longer marked, though it is still a dependency",
+    );
+    assert_eq!(dependencies_of(&repo, &anchor), vec![dep]);
+}
+
+/// The rows the mode marks are the anchor's dependencies and only those: which
+/// `Enter` will change has to be readable without pressing it.
+#[test]
+fn in_dependency_mode_the_anchors_dependencies_are_marked_and_the_rest_are_not() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    let buf = render_widget(&widget, area());
+
+    assert_eq!(
+        marker_of(&buf, "the library"),
+        Some('+'),
+        "the anchor's dependency is marked:\n{}",
+        list_text(&buf),
+    );
+    assert_eq!(
+        marker_of(&buf, "unrelated work"),
+        None,
+        "an issue the anchor does not depend on is not:\n{}",
+        list_text(&buf),
+    );
+}
+
+/// The anchor is marked as itself, and not as a dependency of itself: its row can
+/// never be toggled, and with the cursor away from it the user needs to see which
+/// issue all those other marks are relative to.
+#[test]
+fn in_dependency_mode_the_anchor_is_marked_as_itself() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    let buf = render_widget(&widget, area());
+
+    assert_eq!(marker_of(&buf, "the anchor"), Some('*'));
+    assert_ne!(
+        marker_of(&buf, "the anchor"),
+        Some('+'),
+        "the anchor is not its own dependency",
+    );
+}
+
+/// `Enter` on a row the mode has not marked makes it a dependency of the anchor,
+/// through the event the widget emits and the round trip the event loop performs.
+#[test]
+fn enter_in_dependency_mode_on_an_unmarked_row_adds_the_dependency() {
+    let (repo, anchor, _dep, other) = anchor_with_one_dependency();
+    assert!(!dependencies_of(&repo, &anchor).contains(&other));
+    let mut app = app_for(&repo);
+
+    cursor_on(&mut app, &anchor);
+    app.view_manager
+        .handle_key_events(key(KeyCode::Char('d')))
+        .unwrap();
+    cursor_on(&mut app, &other);
+    let event = press_and_apply(&mut app, KeyCode::Enter).expect("Enter asked for a toggle");
+
+    assert_eq!(
+        event,
+        AppEvent::Db(
+            0,
+            DbEvent::ToggleDependency {
+                issue: anchor.clone(),
+                dep: other.clone(),
+            },
+        ),
+        "the event names the anchor and the row under the cursor, in that order",
+    );
+    assert!(
+        dependencies_of(&repo, &anchor).contains(&other),
+        "committed against the anchor, not the cursor's issue",
+    );
+    assert!(
+        dependencies_of(&repo, &other).is_empty(),
+        "and still only pointing one way",
+    );
+
+    let buf = render(&app.view_manager, area());
+    assert_eq!(
+        marker_of(&buf, "unrelated work"),
+        Some('+'),
+        "the refreshed list marks the row it just made a dependency",
+    );
+}
+
+/// `Enter` on a marked row un-makes it: the same keystroke in the same mode, and
+/// the row the mode marked is the row that loses its mark.
+#[test]
+fn enter_in_dependency_mode_on_a_marked_row_removes_the_dependency() {
+    let (repo, anchor, dep, _other) = anchor_with_one_dependency();
+    assert!(dependencies_of(&repo, &anchor).contains(&dep));
+    let mut app = app_for(&repo);
+
+    cursor_on(&mut app, &anchor);
+    app.view_manager
+        .handle_key_events(key(KeyCode::Char('d')))
+        .unwrap();
+    cursor_on(&mut app, &dep);
+    press_and_apply(&mut app, KeyCode::Enter).expect("Enter asked for a toggle");
+
+    assert!(
+        dependencies_of(&repo, &anchor).is_empty(),
+        "the dependency is gone from the anchor",
+    );
+    let buf = render(&app.view_manager, area());
+    assert_eq!(
+        marker_of(&buf, "the library"),
+        None,
+        "and the list no longer marks it as one",
+    );
+}
+
+/// The regression the rebuild invites: a toggle refreshes the tab, and a refresh
+/// replaces the overview widget with a new one, so a mode kept in the old widget
+/// would vanish the moment it was used and the user would have to press `d` again
+/// after every single toggle.
+///
+/// It is driven through `App::handle_key_events` for the same reason: that path
+/// backs the tab out of whatever produced the event (`ViewManager::escape`) before
+/// forwarding it, so it can wipe out a mode that a careless `escape` claimed.
+#[test]
+fn dependency_mode_and_cursor_survive_the_refresh_a_toggle_triggers() {
+    let (repo, anchor, _dep, other) = anchor_with_one_dependency();
+    let mut app = app_for(&repo);
+
+    cursor_on(&mut app, &anchor);
+    app.view_manager
+        .handle_key_events(key(KeyCode::Char('d')))
+        .unwrap();
+    cursor_on(&mut app, &other);
+
+    press_and_apply(&mut app, KeyCode::Enter).expect("Enter asked for a toggle");
+
+    let TabView::Overview(widget) = &app.view_manager.active().unwrap().view else {
+        panic!("the tab is still showing its issue list");
+    };
+    assert!(
+        widget.in_dep_mode(),
+        "the mode outlives the toggle and the refresh it caused",
+    );
+    assert_eq!(
+        widget.dep_anchor().as_deref(),
+        Some(anchor.as_str()),
+        "and the anchor is still the issue it was, so the next toggle is aimed at it",
+    );
+
+    // And the cursor stayed where the user left it, so the next keystroke means
+    // the row it was on: `unrelated work` is a dependency now, and marks the spot.
+    let buf = render(&app.view_manager, area());
+    assert_eq!(marker_of(&buf, "unrelated work"), Some('+'));
+    assert!(
+        is_highlighted_row(&buf, "unrelated work"),
+        "the highlight is still on the row the toggle was made from:\n{}",
+        list_text(&buf),
+    );
+
+    // A second toggle, from the mode that survived, works on the same anchor -
+    // which is the whole point of persisting it: several dependencies are chosen
+    // in a row, without going back through `d` for each one.
+    press_and_apply(&mut app, KeyCode::Enter).expect("the second Enter asked too");
+    assert!(
+        !dependencies_of(&repo, &anchor).contains(&other),
+        "so the second toggle removed the dependency the first added",
+    );
+    let TabView::Overview(widget) = &app.view_manager.active().unwrap().view else {
+        unreachable!()
+    };
+    assert!(widget.in_dep_mode(), "and the mode survived the second round too");
+}
+
+/// The other half of carrying the cursor across a refresh while the mode is on: a
+/// refresh that puts a new row in the list above the cursor - a new issue, which
+/// is the newest of them and so the first row of its group - leaves the cursor on
+/// the issue it was on, because it is carried as an issue and not as a row.  In
+/// the mode that decides which issue the next `Enter` toggles, so it is worth
+/// pinning there more than anywhere.
+#[test]
+fn a_new_issue_landing_above_the_cursor_in_dependency_mode_leaves_it_on_its_issue() {
+    let (repo, anchor, _dep, other) = anchor_with_one_dependency();
+    let mut app = app_for(&repo);
+
+    cursor_on(&mut app, &anchor);
+    app.view_manager
+        .handle_key_events(key(KeyCode::Char('d')))
+        .unwrap();
+    cursor_on(&mut app, &other);
+    let before = render(&app.view_manager, area());
+    assert!(
+        is_highlighted_row(&before, "unrelated work"),
+        "{}",
+        list_text(&before),
+    );
+
+    // A new issue lands in the repo, and the tab is rebuilt the way a mutation
+    // rebuilds it.  (`EntManager::create_issue` is not the way to file one here:
+    // with no description given it opens `$EDITOR`, which wants a terminal.)
+    repo.add_issue("a new issue");
+    app.view_manager.refresh_active();
+
+    let buf = render(&app.view_manager, area());
+    assert!(
+        is_highlighted_row(&buf, "unrelated work"),
+        "the new issue landed above the cursor, which stayed where it was:\n{}",
+        list_text(&buf),
+    );
+    let TabView::Overview(widget) = &app.view_manager.active().unwrap().view else {
+        unreachable!()
+    };
+    assert!(widget.in_dep_mode(), "and the mode came through it too");
+    assert_eq!(widget.dep_anchor().as_deref(), Some(anchor.as_str()));
+}
+
+/// `Enter` on the anchor itself names a self-dependency, which is a request that
+/// can only fail - the widget, the façade and the library all refuse it - so the
+/// widget does not make it, and nothing changes.
+#[test]
+fn enter_on_the_anchor_in_dependency_mode_emits_nothing() {
+    let (repo, anchor, dep, _other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+
+    let event = widget.handle_key_events(key(KeyCode::Enter)).unwrap();
+
+    assert!(
+        event.is_none(),
+        "the anchor under its own cursor is not a candidate dependency, got {event:?}",
+    );
+    assert_eq!(
+        dependencies_of(&repo, &anchor),
+        vec![dep],
+        "and the anchor's dependencies are untouched",
+    );
+}
+
+/// `Enter` with the cursor on a State heading has no row to make a dependency of
+/// anything either, and does the same nothing it has always done there.
+#[test]
+fn enter_on_a_heading_in_dependency_mode_emits_nothing() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    // The first row of the list is the State heading; the keys cannot put the
+    // cursor there, but a clamped list state can.
+    widget.select_row(Some(0));
+
+    let event = widget.handle_key_events(key(KeyCode::Enter)).unwrap();
+
+    assert!(
+        event.is_none(),
+        "a heading names no issue, got {event:?}",
+    );
+}
+
+/// The mode changes what `Enter` does and nothing else: outside it, `Enter` still
+/// opens the issue under the cursor.
+#[test]
+fn enter_outside_dependency_mode_still_opens_the_issue_under_the_cursor() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut app = app_for(&repo);
+
+    cursor_on(&mut app, &anchor);
+    // A frame first, as there is always one between two keystrokes: `Enter` opens
+    // the entry the render wrote back, not the bare cursor position.
+    render(&app.view_manager, area());
+    let event = app.view_manager.handle_key_events(key(KeyCode::Enter)).unwrap();
+
+    assert!(
+        matches!(&event, Some(AppEvent::View(entry)) if entry.id == anchor),
+        "Enter opens what it is on, got {event:?}",
+    );
+    let TabView::Overview(widget) = &app.view_manager.active().unwrap().view else {
+        unreachable!("the tab was never moved off its list")
+    };
+    assert!(!widget.in_dep_mode(), "and the mode was never entered");
+}
+
+/// `j` and `k` still walk the list while the mode is on, marking each row's
+/// meaning as they go: the mode selects one dependency after another, so walking
+/// is the mode's main activity.
+#[test]
+fn j_and_k_still_walk_the_list_in_dependency_mode() {
+    let (repo, anchor, dep, other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+
+    // The list is newest first, so from the anchor - the oldest issue, and the
+    // last row - walking up reaches the dependency first and the unrelated issue
+    // after it.
+    widget.handle_key_events(key(KeyCode::Char('k'))).unwrap();
+    assert_eq!(
+        toggled(widget.handle_key_events(key(KeyCode::Enter)).unwrap()),
+        (anchor.clone(), dep.clone()),
+        "one row up is the dependency, and the anchor is still what it is aimed at",
+    );
+    widget.handle_key_events(key(KeyCode::Char('k'))).unwrap();
+    assert_eq!(
+        toggled(widget.handle_key_events(key(KeyCode::Enter)).unwrap()),
+        (anchor.clone(), other.clone()),
+        "two rows up is the issue the anchor does not depend on",
+    );
+    assert!(widget.in_dep_mode(), "walking the list does not leave the mode");
+}
+
+/// `Esc` leaves the mode, and leaves nothing else: one keystroke backs out of one
+/// thing.  The view underneath is still the same issue list it was, and the mode
+/// is what is gone.
+#[test]
+fn esc_in_dependency_mode_exits_the_mode_and_nothing_else() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut app = app_for(&repo);
+
+    cursor_on(&mut app, &anchor);
+    app.view_manager
+        .handle_key_events(key(KeyCode::Char('d')))
+        .unwrap();
+    assert!(
+        all_text(&render(&app.view_manager, area())).contains("DEPENDENCY MODE"),
+        "the mode is on screen",
+    );
+
+    let event = app.view_manager.handle_key_events(key(KeyCode::Esc)).unwrap();
+
+    assert_eq!(event, None, "`Esc` asks for nothing but leaving the mode");
+    let TabView::Overview(widget) = &app.view_manager.active().unwrap().view else {
+        panic!("`Esc` must not move the view out of the issue list");
+    };
+    assert!(!widget.in_dep_mode(), "and the mode is over");
+    let text = all_text(&render(&app.view_manager, area()));
+    assert!(
+        !text.contains("DEPENDENCY MODE") && text.contains("ISSUES"),
+        "the list is the plain list again:\n{text}",
+    );
+    assert_eq!(
+        widget.dep_anchor(),
+        None,
+        "nothing is left that a later toggle could be aimed at",
+    );
+}
+
+/// With a popup open the keystroke belongs to the popup, mode or no mode: the
+/// user is typing, and dismissing what they are typing into comes before leaving
+/// a mode underneath it.  The mode is still there when the popup is gone.
+#[test]
+fn esc_with_a_popup_open_in_dependency_mode_dismisses_the_popup_first() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut app = app_for(&repo);
+
+    cursor_on(&mut app, &anchor);
+    app.view_manager
+        .handle_key_events(key(KeyCode::Char('d')))
+        .unwrap();
+    app.view_manager
+        .handle_key_events(key(KeyCode::Char('t')))
+        .unwrap();
+    assert_eq!(popup_kind(&app.view_manager), Some(PopupKind::Tag));
+
+    app.view_manager.handle_key_events(key(KeyCode::Esc)).unwrap();
+
+    assert_eq!(popup_kind(&app.view_manager), None, "the popup went");
+    let TabView::Overview(widget) = &app.view_manager.active().unwrap().view else {
+        unreachable!()
+    };
+    assert!(
+        widget.in_dep_mode(),
+        "one keystroke backed out of one thing, so the mode is still on",
+    );
+}
+
+/// The other keys of the list keep working in the mode, including the ones that
+/// open a popup to take text: the mode only reclaims `Enter`, and a keystroke that
+/// opened a box before the mode existed opens the same box in it.
+#[test]
+fn the_other_list_keys_still_work_in_dependency_mode() {
+    let (repo, anchor, _dep, _other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    // One render first, because these keys act on the entry a render writes back -
+    // the issue under the cursor as the widget last drew it.
+    render_widget(&widget, area());
+
+    assert!(
+        matches!(
+            widget.handle_key_events(key(KeyCode::Char('q'))).unwrap(),
+            Some(UiEvent::Quit),
+        ),
+        "`q` still quits",
+    );
+    assert!(
+        matches!(
+            widget.handle_key_events(key(KeyCode::Char('n'))).unwrap(),
+            Some(UiEvent::NewIssue),
+        ),
+        "`n` still files an issue",
+    );
+    assert!(
+        matches!(
+            widget.handle_key_events(key(KeyCode::Char('c'))).unwrap(),
+            Some(UiEvent::AddComment(id)) if id == anchor,
+        ),
+        "`c` still comments on the issue under the cursor",
+    );
+    assert!(widget.in_dep_mode(), "and none of them left the mode");
+}
+
+/// In the mode the preview pane keeps showing the issue under the cursor, and
+/// adds the anchor's dependency list above it: the marks say which rows are
+/// dependencies, and this names them, in the same words the preview has always
+/// used for a dependency.
+#[test]
+fn the_preview_in_dependency_mode_names_the_anchors_dependencies_too() {
+    let (repo, anchor, _dep, other) = anchor_with_one_dependency();
+    let mut widget = overview_of(&repo, &anchor);
+    // The mode is entered on the anchor, then the cursor walks on to another row:
+    // the anchor stays the anchor, and the preview has to keep both in view.
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    widget.select_issue_by_id(&other);
+
+    let text = all_text(&render_widget(&widget, area()));
+
+    assert!(
+        text.contains("DEPENDENCIES OF the anchor:"),
+        "the anchor's own list is labelled as the anchor's:\n{text}",
+    );
+    assert!(
+        text.contains("- the library (new)"),
+        "and its dependencies are named the way a preview names them:\n{text}",
+    );
+    assert!(
+        text.contains("TITLE: unrelated work"),
+        "while the preview is still the preview of the row under the cursor:\n{text}",
+    );
+}
+
+/// An anchor that depends on nothing yet gets a section that says so: in the mode
+/// that is not an empty section, it is the explanation of a list with no marked
+/// rows in it, and of why every `Enter` from here is an addition.
+#[test]
+fn the_preview_in_dependency_mode_says_when_the_anchor_has_no_dependencies() {
+    let repo = TestRepo::new();
+    let anchor = repo.add_issue("the anchor");
+    let other = repo.add_issue("unrelated work");
+    let mut widget = overview_of(&repo, &anchor);
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    // Away from the anchor, which is where this is read: on the anchor's own row
+    // the preview's ordinary `DEPENDENCIES:` section is already the anchor's list,
+    // and the mode says it twice only if it has somewhere else to say it from.
+    widget.select_issue_by_id(&other);
+
+    let text = all_text(&render_widget(&widget, area()));
+
+    assert!(
+        text.contains("DEPENDENCIES OF the anchor:"),
+        "the section is there even with nothing in it:\n{text}",
+    );
+    assert!(
+        text.contains("- none"),
+        "and says so, rather than leaving the header over an empty list:\n{text}",
+    );
+}
+
+/// The limit the list imposes on the mode, and on the dependency data the mode can
+/// see: `new_in` keeps the terminal states out of the list, so a dependency whose
+/// work is finished - Done, which is what a finished dependency normally is - has
+/// no row to mark and no row to stand on to be removed again.  The dependency is
+/// still there, and still named, and it is out of reach.
+#[test]
+fn a_dependency_in_a_terminal_state_has_no_row_for_the_mode_to_mark() {
+    let (repo, anchor, dep, _other) = anchor_with_one_dependency();
+    set_issue_state(&repo, &dep, entomologist::issue::State::Done);
+
+    let mut widget = overview_of(&repo, &anchor);
+    widget.handle_key_events(key(KeyCode::Char('d'))).unwrap();
+    let buf = render_widget(&widget, area());
+    let text = all_text(&buf);
+    let short: String = dep.chars().take(8).collect();
+
+    assert!(
+        !text.contains("the library"),
+        "the finished dependency is not in the list at all:\n{text}",
+    );
+    assert!(
+        text.contains(&format!("- {short} (not listed)")),
+        "and the anchor's list still names it, by the handle it can name:\n{text}",
+    );
+    assert_eq!(
+        marker_of(&buf, "unrelated work"),
+        None,
+        "nothing else was marked in its place",
+    );
+    assert_eq!(
+        dependencies_of(&repo, &anchor),
+        vec![dep],
+        "the dependency is real, and simply out of the mode's reach",
     );
 }
 
